@@ -24,10 +24,11 @@ router.get('/calendar', requireAuth, (req, res) => {
 
   // Scope check: el actor solo puede ver su propio data o el de usuarios visibles.
   if (targetUserId !== req.user.id) {
-    const target = db.prepare('SELECT module_id, productive_leader_id FROM users WHERE id = ?').get(targetUserId);
+    const target = db.prepare('SELECT system_id, module_id, productive_leader_id FROM users WHERE id = ?').get(targetUserId);
     if (!target) return res.status(404).json({ error: 'Usuario no encontrado' });
     const allowed =
-      req.user.role === 'system_leader' ||
+      req.user.role === 'lider_supremo' ||
+      (req.user.role === 'system_leader' && target.system_id === req.user.system_id) ||
       (req.user.role === 'module_leader' && target.module_id === req.user.module_id) ||
       (req.user.role === 'productive_leader' && target.productive_leader_id === req.user.id);
     if (!allowed) return res.status(403).json({ error: 'Fuera de tu scope' });

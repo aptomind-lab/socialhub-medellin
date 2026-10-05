@@ -29,7 +29,8 @@ router.post('/', requireAuth, (req, res) => {
 
   const allowed =
     target.id === req.user.id ||
-    req.user.role === 'system_leader' ||
+    req.user.role === 'lider_supremo' ||
+    (req.user.role === 'system_leader' && target.system_id === req.user.system_id) ||
     (req.user.role === 'module_leader' && target.module_id === req.user.module_id) ||
     (req.user.role === 'productive_leader' && target.productive_leader_id === req.user.id);
   if (!allowed) return res.status(403).json({ error: 'No puedes registrar para este usuario' });
@@ -104,10 +105,21 @@ router.get('/today', requireAuth, (req, res) => {
 });
 
 router.get('/user/:userId', requireAuth, (req, res) => {
+  const targetUserId = parseInt(req.params.userId, 10);
+  if (targetUserId !== req.user.id) {
+    const target = db.prepare('SELECT system_id, module_id, productive_leader_id FROM users WHERE id = ?').get(targetUserId);
+    if (!target) return res.status(404).json({ error: 'Usuario no encontrado' });
+    const allowed =
+      req.user.role === 'lider_supremo' ||
+      (req.user.role === 'system_leader' && target.system_id === req.user.system_id) ||
+      (req.user.role === 'module_leader' && target.module_id === req.user.module_id) ||
+      (req.user.role === 'productive_leader' && target.productive_leader_id === req.user.id);
+    if (!allowed) return res.status(403).json({ error: 'Fuera de tu scope' });
+  }
   const rows = db.prepare(`
     SELECT date, messages, books, tiktok_minutes, tiktok_leads, messages_leads, tiktok_books, created_at
     FROM daily_activity WHERE user_id = ? ORDER BY date DESC LIMIT 90
-  `).all(req.params.userId);
+  `).all(targetUserId);
   // Compat: emitir también count/books_count.
   const messages = rows.map((r) => ({ ...r, count: r.messages, books_count: r.books }));
   res.json({ messages });

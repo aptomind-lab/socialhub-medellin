@@ -2730,8 +2730,14 @@
     });
     $('events-tbody').querySelectorAll('[data-action=delete-event]').forEach((b) => {
       b.addEventListener('click', async () => {
-        if (!confirm(`¿Eliminar permanentemente "${b.dataset.name}"?`)) return;
-        await api(`/api/events/${b.dataset.id}`, { method: 'DELETE' });
+        const ev = data.events.find((x) => x.id == b.dataset.id);
+        const isGlobal = ev && ev.system_id == null;
+        const confirmMsg = isGlobal
+          ? `"${b.dataset.name}" es un evento global (compartido con otros sistemas). Se quitará solo de TU vista — no se borra para los demás. ¿Continuar?`
+          : `¿Eliminar permanentemente "${b.dataset.name}"?`;
+        if (!confirm(confirmMsg)) return;
+        const result = await api(`/api/events/${b.dataset.id}`, { method: 'DELETE' });
+        if (result && result.hidden_only) alert('Evento quitado de tu vista (sigue existiendo para otros sistemas).');
         loadEvents();
       });
     });

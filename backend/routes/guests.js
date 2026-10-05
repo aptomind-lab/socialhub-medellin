@@ -281,14 +281,17 @@ router.get('/by-token/:token', requireAuth, (req, res) => {
 });
 
 router.get('/:id', requireAuth, (req, res) => {
+  // Mismo scope que la lista (GET /) — evita que se pueda ver el detalle de un
+  // invitado fuera de sistema/módulo/mesa adivinando su id.
+  const scope = scopeUsersClause(req.user, 'u');
   const guest = db.prepare(`
     SELECT g.*, u.full_name AS distributor_name, u.distributor_code, u.module_id,
            m.number AS module_number
     FROM guests g
     JOIN users u ON u.id = g.distributor_id
     LEFT JOIN modules m ON m.id = u.module_id
-    WHERE g.id = ?
-  `).get(req.params.id);
+    WHERE g.id = ? ${scope.sql}
+  `).get(req.params.id, ...scope.params);
   if (!guest) return res.status(404).json({ error: 'Invitado no encontrado' });
 
   const history = db.prepare(`

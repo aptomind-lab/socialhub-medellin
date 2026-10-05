@@ -15,13 +15,20 @@ router.get('/', requireAuth, (req, res) => {
   const todayOnly = req.query.today === 'true';
 
   // Filtro por sistema:
-  //   lider_supremo → ve TODOS los eventos (todos los sistemas + globales)
-  //   resto         → eventos de su sistema OR globales (system_id IS NULL)
+  //   lider_supremo → ve TODOS los eventos (todos los sistemas + globales), sin excepción.
+  //   resto         → eventos de su propio sistema + globales (system_id IS NULL),
+  //                    salvo que su sistema haya "eliminado de su vista" ese global
+  //                    puntual (event_hidden_for_system) — eso no afecta a otros sistemas.
   let scopeSql = '';
   const params = [];
   if (req.user.role !== 'lider_supremo') {
-    scopeSql = ' AND (system_id = ? OR system_id IS NULL)';
-    params.push(req.user.system_id);
+    scopeSql = ` AND (
+      system_id = ?
+      OR (system_id IS NULL AND id NOT IN (
+        SELECT event_id FROM event_hidden_for_system WHERE system_id = ?
+      ))
+    )`;
+    params.push(req.user.system_id, req.user.system_id);
   }
 
   const base = activeOnly
@@ -74,6 +81,14 @@ router.post('/', requireAuth, requireRole('lider_supremo', 'system_leader', 'mod
 });
 
 router.patch('/:id', requireAuth, requireRole('lider_supremo', 'system_leader', 'module_leader'), (req, res) => {
+  const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Evento no encontrado' });
+  // Scope: lider_supremo edita cualquiera; resto solo eventos de su propio
+  // sistema (los huérfanos/globales con system_id NULL quedan fuera de su alcance).
+  if (req.user.role !== 'lider_supremo' && existing.system_id !== req.user.system_id) {
+    return res.status(403).json({ error: 'Fuera de tu sistema' });
+  }
+
   const { name, stage_target, date, active, recurrence_type, recurrence_days, wg_session, event_time } = req.body || {};
   const fields = [], values = [];
   if (name !== undefined)            { fields.push('name = ?');            values.push(name); }
@@ -100,6 +115,29 @@ router.patch('/:id', requireAuth, requireRole('lider_supremo', 'system_leader', 
 });
 
 router.delete('/:id', requireAuth, requireRole('lider_supremo', 'system_leader'), (req, res) => {
+  const existing = db.prepare('SELECT * FROM events WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Evento no encontrado' });
+
+  if (req.user.role === 'lider_supremo') {
+    db.prepare('DELETE FROM events WHERE id = ?').run(req.params.id);
+    return res.json({ ok: true });
+  }
+
+  // system_leader:
+  //   - evento de OTRO sistema → prohibido.
+  //   - evento global (system_id NULL) → NO se borra ni se oculta para otros
+  //     sistemas; solo se registra que SU sistema ya no quiere verlo.
+  //   - evento de SU PROPIO sistema → es suyo, se borra de verdad.
+  if (existing.system_id !== null && existing.system_id !== req.user.system_id) {
+    return res.status(403).json({ error: 'Fuera de tu sistema' });
+  }
+  if (existing.system_id === null) {
+    db.prepare(`
+      INSERT OR IGNORE INTO event_hidden_for_system (event_id, system_id, hidden_by)
+      VALUES (?, ?, ?)
+    `).run(existing.id, req.user.system_id, req.user.id);
+    return res.json({ ok: true, hidden_only: true });
+  }
   db.prepare('DELETE FROM events WHERE id = ?').run(req.params.id);
   res.json({ ok: true });
 });
