@@ -2084,6 +2084,17 @@
   }
 
   $('users-role-filter').addEventListener('change', loadUsers);
+
+  // Desactivación masiva (solo Líder de Sistema): desactiva a todos los usuarios
+  // de su sistema para reactivarlos manualmente cuando paguen la membresía.
+  $('deactivate-all-users').addEventListener('click', async () => {
+    if (!confirm('¿Desactivar a TODOS los usuarios de tu sistema?\n\nNo se elimina a nadie: podrán ver el dashboard pero no interactuar hasta que los reactives uno por uno (botón "Activar"). Tú y los demás Líderes de Sistema no se verán afectados.')) return;
+    try {
+      const r = await api('/api/users/deactivate-all', { method: 'POST' });
+      alert(`Listo: ${r.deactivated} usuario(s) desactivado(s).`);
+      loadUsers();
+    } catch (err) { alert(err.message); }
+  });
   // Búsqueda por nombre: filtra en tiempo real sobre los datos ya cargados,
   // sin volver a consultar el backend en cada tecla.
   $('users-name-search').addEventListener('input', renderUsersTable);
@@ -3303,6 +3314,9 @@
         const allowed = el.dataset.roles.split(',');
         el.classList.toggle('visible', allowed.includes(me.role));
       });
+      // Botón de desactivación masiva: solo para Líder de Sistema.
+      $('deactivate-all-users').hidden = me.role !== 'system_leader';
+
       // Si el rol no es productive_leader/module_leader/system_leader, quitar la vista de team
       // pero distributor no llega aquí (no tiene login normalmente)
 

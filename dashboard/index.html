@@ -425,7 +425,10 @@
         <article class="panel">
           <header class="panel-head">
             <h3>Listado por rol</h3>
-            <button id="new-user" class="primary sm">+ Nuevo usuario</button>
+            <div class="inline-flex-gap">
+              <button id="deactivate-all-users" class="ghost-btn" type="button" hidden>Desactivar a todos</button>
+              <button id="new-user" class="primary sm">+ Nuevo usuario</button>
+            </div>
           </header>
           <div class="filter-bar">
             <input id="users-name-search" type="text" placeholder="Buscar por nombre..." class="search" />

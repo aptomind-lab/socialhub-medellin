@@ -450,6 +450,25 @@ router.delete('/:id/roles/:role', requireAuth, (req, res) => {
   `).get(target.id)) });
 });
 
+// Desactivación masiva (solo system_leader): pone active=0 a todos los usuarios
+// activos de SU sistema, para reactivarlos uno a uno cuando paguen su membresía.
+// No elimina nada. Se excluyen: él mismo, lider_supremo y otros system_leader
+// (pares) para no dejar a la oficina sin quien pueda reactivar.
+router.post('/deactivate-all', requireAuth, (req, res) => {
+  if (req.user.role !== 'system_leader') {
+    return res.status(403).json({ error: 'Solo el Líder de Sistema puede desactivar a todos los usuarios de su sistema' });
+  }
+  if (!req.user.system_id) {
+    return res.status(400).json({ error: 'Tu usuario no tiene un sistema asignado' });
+  }
+  const info = db.prepare(`
+    UPDATE users SET active = 0
+    WHERE system_id = ? AND active = 1
+      AND id != ? AND role NOT IN ('lider_supremo', 'system_leader')
+  `).run(req.user.system_id, req.user.id);
+  res.json({ ok: true, deactivated: info.changes });
+});
+
 // Toggle de desactivación temporal: el usuario puede seguir entrando al
 // dashboard, pero la UI muestra overlay rojo que bloquea interacción.
 // Permisos: lider_supremo (cualquier usuario), system_leader (solo su sistema).
