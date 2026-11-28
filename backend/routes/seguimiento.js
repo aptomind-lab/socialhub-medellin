@@ -144,6 +144,13 @@ function validate(input, current, actor) {
   const name = String(input.name ?? current?.name ?? '').trim();
   if (!name || name.length > 120) return { error: 'Ponle un nombre al toque (máx. 120 caracteres)' };
 
+  // Boleto B.I.T / Power Talk se dirigen según el evento activo de Eventos (a quién llegó a
+  // la etapa desde el evento anterior); sin evento no hay forma de saber a quién enviar.
+  if (audience !== 'bom' && !S.nextEvent(audience, actor.system_id)) {
+    const evName = S.AUDIENCES[audience].event_stage === 'BIT' ? 'B.I.T' : 'Power Talk';
+    return { error: `No hay un evento ${evName} activo en Eventos: sin él no puedo saber a quién dirigir el toque` };
+  }
+
   const content = resolveContent(input, current, audience, actor);
   if (content.error) return { error: content.error };
 
@@ -184,6 +191,14 @@ function validate(input, current, actor) {
   if (!days.length || days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
     return { error: 'Elige al menos un día de la semana' };
   }
+  // En B.O.M, los días deben coincidir con los del B.O.M activo en Eventos.
+  if (audience === 'bom') {
+    const evDays = S.eventWeekdays('bom', actor.system_id);
+    if (evDays.length && days.some((d) => !evDays.includes(d))) {
+      const names = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+      return { error: `Elige solo días con B.O.M activo en Eventos: ${evDays.map((d) => names[d]).join(', ')}` };
+    }
+  }
   const sendTime = String(input.send_time ?? current?.send_time ?? '').trim();
   if (!HHMM.test(sendTime)) return { error: 'Elige la hora de envío' };
   let daysBefore = 0;
@@ -218,10 +233,18 @@ router.get('/meta', ...leaders, (req, res) => {
     ORDER BY g.bom_assigned_date
   `).all(localDate(), ...scope.params).map((r) => ({ ...r, label: S.formatBomDate(r.bom_date) }));
 
-  const audiences = Object.entries(S.AUDIENCES).map(([key, a]) => ({
-    key, label: a.label, short: a.short, vars: a.vars,
-    count: key === 'bom' ? null : S.audienceCount(key, req.user), // books en esa etapa ahora mismo
-  }));
+  const audiences = Object.entries(S.AUDIENCES).map(([key, a]) => {
+    const ev = S.nextEvent(key, req.user.system_id);
+    return {
+      key, label: a.label, short: a.short, vars: a.vars,
+      // Evento activo de Eventos al que se dirige (sin él, B.I.T / Power Talk no se pueden crear).
+      event: ev ? { date: ev.date, date_label: S.formatBomDate(ev.date) } : null,
+      // Books que entrarían hoy: solo los de la ventana del próximo evento (boleto / Power Talk).
+      count: key === 'bom' || !ev ? null : S.audienceCount(key, req.user),
+    };
+  });
+  // Días de la semana con B.O.M activo en Eventos (para limitar los toques repetitivos de B.O.M).
+  const eventDays = { bom: S.eventWeekdays('bom', req.user.system_id) };
   const presets = db.prepare(`
     SELECT id, audience, variant, label, subject, body, in_ab
     FROM seguimiento_presets WHERE active = 1 ORDER BY audience, variant
@@ -231,7 +254,7 @@ router.get('/meta', ...leaders, (req, res) => {
     const e = S.nextEvent(k, req.user.system_id);
     eventDefaults[k] = e ? { date: e.date, time: e.time, date_label: S.formatBomDate(e.date) } : null;
   });
-  res.json({ boms, audiences, presets, event_defaults: eventDefaults });
+  res.json({ boms, audiences, presets, event_defaults: eventDefaults, event_days: eventDays });
 });
 
 // Lista de toques visibles para ti.

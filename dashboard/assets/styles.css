@@ -233,6 +233,7 @@ textarea:focus-visible { outline: none; }
               color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .day-chip:active { transform: scale(0.96); }
+.day-chip.off { opacity: 0.3; cursor: not-allowed; }
 .day-chip.on {
   background: rgba(201, 162, 74, 0.16); border-color: var(--accent-border); color: var(--accent-strong);
 }

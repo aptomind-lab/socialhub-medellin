@@ -19,7 +19,7 @@ const db = require('../db');
 const { scopeUsersClause } = require('../middleware/auth');
 const { sendViaResend } = require('./email');
 const { TZ_OFFSET_HOURS, localDate, localTime } = require('./tz');
-const { nextOccurrencesForWeeklyEvent } = require('./calendar');
+const { nextOccurrencesForWeeklyEvent, DAYS } = require('./calendar');
 const { PRESETS } = require('./seguimiento_presets');
 
 const LEADER_ROLES = ['lider_supremo', 'system_leader', 'module_leader'];
@@ -27,21 +27,21 @@ const BASE_VARS = ['nombre', 'nombre_completo', 'lider'];
 const EVENT_VARS = ['hora', 'lugar', 'duracion']; // datos del evento que escribe quien crea el toque
 const AUDIENCES = {
   bom: {
-    label: 'Books que aún no hacen show al B.O.M',
+    label: 'Books registrados para un B.O.M que aún no hacen show',
     short: 'Pendientes de B.O.M',
     vars: [...BASE_VARS, 'fecha_bom', ...EVENT_VARS],
     event_stage: 'BOM',        // events.stage_target del evento al que se les invita
     show_stage: 'BOM',         // etapa que cuenta como "show" en el análisis
   },
   bit_ticket: {
-    label: 'Hicieron show al B.O.M, tienen boleto para el B.I.T y aún no hacen show al B.I.T',
+    label: 'Con boleto para el próximo B.I.T (desde el B.I.T anterior), aún sin show al B.I.T',
     short: 'Boleto B.I.T pendiente',
     vars: [...BASE_VARS, 'fecha_bit', ...EVENT_VARS],
     event_stage: 'BIT',
     show_stage: 'BIT',
   },
   power_talk: {
-    label: 'Hicieron show al B.I.T y aún no pasan a Power Talk',
+    label: 'Hicieron show al B.I.T (desde el Power Talk anterior), aún sin pasar a Power Talk',
     short: 'B.I.T → Power Talk',
     vars: [...BASE_VARS, 'fecha_pt', ...EVENT_VARS],
     event_stage: 'POWER_TALK',
@@ -223,15 +223,13 @@ function fmtHora(hhmm) {
   return `${h}:${m[2]} ${suf}`;
 }
 
-// Próxima fecha (y hora) del evento de la etapa de la audiencia, según Eventos
-// (los de su sistema + globales no ocultos). El A/B y las variables {fecha_bit} /
-// {fecha_pt} / la hora sugerida salen de aquí. Devuelve { date, time } o null.
-function nextEvent(audience, systemId, after = new Date()) {
+// Eventos activos de la etapa de la audiencia, según Eventos (los de su sistema +
+// los globales que no haya ocultado).
+function eventsFor(audience, systemId) {
   const aud = AUDIENCES[audience];
-  if (!aud) return null;
-  let events;
+  if (!aud) return [];
   try {
-    events = systemId == null
+    return systemId == null
       ? db.prepare('SELECT * FROM events WHERE stage_target = ? AND active = 1').all(aud.event_stage)
       : db.prepare(`
           SELECT * FROM events
@@ -240,8 +238,52 @@ function nextEvent(audience, systemId, after = new Date()) {
               SELECT event_id FROM event_hidden_for_system WHERE system_id = ?)))
         `).all(aud.event_stage, systemId, systemId);
   } catch (e) {
-    events = db.prepare('SELECT * FROM events WHERE stage_target = ? AND active = 1').all(aud.event_stage);
+    return db.prepare('SELECT * FROM events WHERE stage_target = ? AND active = 1').all(aud.event_stage);
   }
+}
+
+// Días de la semana (0=domingo) en que hay evento activo de esa etapa (solo semanales).
+function eventWeekdays(audience, systemId) {
+  const days = new Set();
+  eventsFor(audience, systemId).forEach((ev) => {
+    if (ev.recurrence_type === 'weekly' && ev.recurrence_days) {
+      ev.recurrence_days.split(',').forEach((d) => {
+        const i = DAYS.indexOf(d.trim().toLowerCase());
+        if (i >= 0) days.add(i);
+      });
+    }
+  });
+  return [...days].sort((a, b) => a - b);
+}
+
+// Ocurrencia anterior de un evento semanal respecto a `dateIso` (o null si no es semanal).
+function prevOccurrence(ev, dateIso) {
+  if (ev && ev.recurrence_type === 'weekly' && ev.recurrence_days) {
+    const days = ev.recurrence_days.split(',').map((s) => s.trim().toLowerCase());
+    for (let i = 1; i <= 14; i++) {
+      const d = ymdAdd(dateIso, -i);
+      if (days.includes(DAYS[weekdayOf(d)])) return d;
+    }
+  }
+  return null;
+}
+
+// Ventana de una audiencia (boleto B.I.T / Power Talk): el próximo evento de esa etapa y
+// la fecha del evento anterior. Solo entran los books que llegaron a la etapa DESDE el
+// evento anterior (los recién registrados para el evento de esa semana); los antiguos no.
+function audienceWindow(audience, systemId, after = new Date()) {
+  const e = nextEvent(audience, systemId, after);
+  if (!e) return null;
+  return { eventDate: e.date, since: prevOccurrence(e.ev, e.date) || ymdAdd(e.date, -7) };
+}
+
+// Próxima fecha (y hora) del evento de la etapa de la audiencia, según Eventos.
+// El A/B y las variables {fecha_bit} / {fecha_pt} / la hora sugerida salen de aquí.
+// Devuelve { date, time, ev } o null.
+function nextEvent(audience, systemId, after = new Date()) {
+  const aud = AUDIENCES[audience];
+  if (!aud) return null;
+  const events = eventsFor(audience, systemId);
   const today = localDate(after);
   const nowHHMM = localTime(after);
   const ref = new Date(today + 'T00:00:00Z');
@@ -255,7 +297,7 @@ function nextEvent(audience, systemId, after = new Date()) {
     }
     // Si el evento es hoy pero su hora ya pasó, el próximo es el siguiente.
     const d = dates.find((x) => !(x === today && ev.event_time && ev.event_time <= nowHHMM));
-    if (d && (!best || d < best.date)) best = { date: d, time: ev.event_time || null };
+    if (d && (!best || d < best.date)) best = { date: d, time: ev.event_time || null, ev };
   }
   return best;
 }
@@ -338,15 +380,40 @@ function buildHtml(bodyText, { leaderName, unsubUrl }) {
 }
 
 // ─────── Audiencias ───────
-function audienceClause(audience, bomDate) {
+// Quién entra en cada audiencia:
+//   bom         → books asignados a ESE B.O.M (por su fecha) y aún en REGISTRO.
+//   bit_ticket  → con boleto Pago/Abonado conseguido desde el B.I.T anterior (>= since).
+//   power_talk  → con show al B.I.T desde el Power Talk anterior (>= since).
+// `since` sale de los eventos activos (ver audienceWindow): así solo reciben el toque los
+// recién registrados para el evento de esa semana, no todos los que alguna vez llegaron a la etapa.
+function audienceClause(audience, bomDate, since) {
   if (audience === 'bom') return { sql: "g.current_stage = 'REGISTRO' AND g.bom_assigned_date = ?", params: [bomDate] };
-  if (audience === 'bit_ticket') return { sql: "g.current_stage IN ('BOLETO_PAGO','BOLETO_ABONADO')", params: [] };
-  return { sql: "g.current_stage = 'BIT'", params: [] }; // power_talk
+  if (audience === 'bit_ticket') {
+    return {
+      sql: `g.current_stage IN ('BOLETO_PAGO','BOLETO_ABONADO')
+        AND date((SELECT MAX(h.scanned_at) FROM stage_history h
+                  WHERE h.guest_id = g.id AND h.to_stage IN ('BOLETO_PAGO','BOLETO_ABONADO')), '-5 hours') >= ?`,
+      params: [since],
+    };
+  }
+  return { // power_talk
+    sql: `g.current_stage = 'BIT'
+      AND date((SELECT MAX(h.scanned_at) FROM stage_history h
+                WHERE h.guest_id = g.id AND h.to_stage = 'BIT'), '-5 hours') >= ?`,
+    params: [since],
+  };
 }
 
 // Books de la audiencia, dentro del alcance de `actor`, sin bajas, un correo por persona.
+// Para boleto B.I.T / Power Talk hace falta un evento activo en Eventos; sin él no hay a quién dirigir.
 function recipientsFor(toque, actor) {
-  const a = audienceClause(toque.audience, toque.bom_date);
+  let since = null;
+  if (toque.audience !== 'bom') {
+    const w = audienceWindow(toque.audience, actor.system_id);
+    if (!w) return [];
+    since = w.since;
+  }
+  const a = audienceClause(toque.audience, toque.bom_date, since);
   const scope = scopeUsersClause(actor, 'u');
   const rows = db.prepare(`
     SELECT g.id, g.full_name, g.email, g.qr_token
@@ -418,7 +485,10 @@ async function sendToque(toque) {
   const missingDate = needsDate && !eventDate;
   if (!contentReady) console.warn(`[seguimiento] toque ${toque.id}: sin contenido disponible, se omite`);
   if (missingDate) console.warn(`[seguimiento] toque ${toque.id}: no hay evento configurado en Eventos, se omite`);
-  const skip = stale || creatorInactive || !contentReady || missingDate;
+  // Sin evento activo en Eventos no se puede saber a quién dirigir un toque de B.I.T / Power Talk.
+  const noEvent = toque.audience !== 'bom' && !eventDate;
+  if (noEvent) console.warn(`[seguimiento] toque ${toque.id}: no hay evento activo en Eventos, se omite`);
+  const skip = stale || creatorInactive || !contentReady || missingDate || noEvent;
 
   // Equilibrio A/B: cada book recibe la versión que menos envíos lleva (empate al azar).
   const counts = {};
@@ -543,7 +613,7 @@ function startScheduler() {
 
 module.exports = {
   LEADER_ROLES, AUDIENCES, CONTENT_MODES, EVENT_VARS,
-  usedVars, fmtHora, nextEvent,
+  usedVars, fmtHora, nextEvent, eventWeekdays, audienceWindow,
   colombiaLocalToUtc, utcToColombiaLocal, formatBomDate, computeNextRun,
   unknownVars, renderText, varsFor, buildHtml, unsubscribeUrl,
   recipientsFor, audienceCount, startScheduler, processDueToques,

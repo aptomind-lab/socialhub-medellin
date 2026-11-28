@@ -2886,14 +2886,19 @@
       boms.push({ bom_date: t.bom_date, label: t.bom_label, books: 0 });
     }
 
-    const audOpts = meta.audiences.map((a) =>
-      `<option value="${a.key}">${segEsc(a.label)}${a.count != null ? ` · ${a.count} book(s) ahora` : ''}</option>`).join('');
+    const audOpts = meta.audiences.map((a) => {
+      if (a.key === 'bom') return `<option value="bom">${segEsc(a.label)}</option>`;
+      return a.event
+        ? `<option value="${a.key}">${segEsc(a.label)} · ${a.count} book(s) para el ${segEsc(a.event.date_label)}</option>`
+        : `<option value="${a.key}" disabled>${segEsc(a.label)} · (no hay evento activo en Eventos)</option>`;
+    }).join('');
     const bomOpts = boms.length
       ? boms.map((b) => `<option value="${b.bom_date}">${segEsc(b.label)} · ${b.books} book(s)</option>`).join('')
       : '<option value="">— no hay B.O.M con books pendientes —</option>';
 
     openModal(t ? 'Editar toque' : 'Nuevo toque', `
-      <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${audOpts}</select></div>
+      <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${audOpts}</select>
+        <p class="hint" id="tq-aud-hint" style="margin-top:8px;"></p></div>
       <div class="field"><label>¿Cuándo se envía?</label>
         <select id="tq-mode"><option value="once">Una sola vez</option><option value="recurring">Repetir cada semana</option></select></div>
 
@@ -2958,11 +2963,23 @@
       $('tq-rec').hidden = !recurring;
       $('tq-bom-wrap').hidden = audience !== 'bom';
       $('tq-before-wrap').hidden = audience !== 'bom';
+      const audEv = audOf(audience).event;
+      $('tq-aud-hint').textContent = audience === 'bom'
+        ? 'Solo llega a los books asignados al B.O.M que elijas (por su fecha) y que aún no han hecho show. Los registrados para otros B.O.M no reciben nada.'
+        : audience === 'bit_ticket'
+          ? `Solo books con boleto (Pago o Abonado) conseguido desde el B.I.T anterior y que aún no hacen show al B.I.T${audEv ? ` del ${audEv.date_label}` : ''}. Los boletos más antiguos no entran.`
+          : `Solo books que hicieron show al B.I.T desde el Power Talk anterior y aún no pasan al Power Talk${audEv ? ` del ${audEv.date_label}` : ''}. Los de eventos más antiguos no entran.`;
       $('tq-rec-hint').textContent = audience === 'bom'
-        ? 'Se enviará por cada B.O.M que caiga en los días elegidos, solo a los books de ese B.O.M que aún no hayan hecho show. Si un B.O.M no tiene books, no se envía nada.'
-        : 'Cada vez que llegue la hora, se enviará a los books que en ese momento sigan en esa etapa. Quien ya avanzó deja de recibirlo.';
-      // Al elegir "repetir" en B.O.M, sugerimos los días habituales (mar, jue, sáb).
-      if (recurring && audience === 'bom' && !getDays().length) setDays([2, 4, 6]);
+        ? 'Se enviará por cada B.O.M activo en Eventos que caiga en los días elegidos, solo a los books asignados a ese B.O.M que aún no hayan hecho show. Si un B.O.M no tiene books, no se envía nada.'
+        : 'Cada vez que llegue la hora, se enviará a los books de esa etapa que llegaron desde el evento anterior y siguen sin avanzar. Quien ya avanzó deja de recibirlo.';
+      // En B.O.M los días se limitan a los del B.O.M activo en Eventos; sugerimos todos ellos.
+      const evDays = audience === 'bom' ? (meta.event_days.bom || []) : [];
+      $$('#tq-days .day-chip').forEach((b) => {
+        const off = evDays.length > 0 && !evDays.includes(parseInt(b.dataset.day, 10));
+        b.classList.toggle('off', off);
+        if (off) b.classList.remove('on');
+      });
+      if (recurring && audience === 'bom' && !getDays().length) setDays(evDays.length ? evDays : [2, 4, 6]);
 
       // Hora y fecha sugeridas del evento (de la sección Eventos).
       const def = meta.event_defaults[audience];
@@ -3004,7 +3021,7 @@
     $('tq-preset').addEventListener('change', refresh);
     $('tq-days').addEventListener('click', (e) => {
       const b = e.target.closest('.day-chip');
-      if (b) b.classList.toggle('on');
+      if (b && !b.classList.contains('off')) b.classList.toggle('on');
     });
 
     // Valores iniciales / edición (asignados por JS para no tener que escapar atributos).
