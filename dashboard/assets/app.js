@@ -2848,7 +2848,7 @@
 
       <div class="field"><label>Nombre del toque</label><input type="text" id="tq-name" maxlength="120" placeholder="Ej. Recordatorio B.O.M" /></div>
       <div class="field"><label>Asunto</label><input type="text" id="tq-subject" maxlength="200" placeholder="Ej. {nombre}, te esperamos" /></div>
-      <div class="field"><label>Texto del correo</label><textarea id="tq-body" rows="8" maxlength="5000" placeholder="Escribe aquí tu mensaje…"></textarea></div>
+      <div class="field"><label>Texto del correo</label><textarea id="tq-body" rows="6" maxlength="5000" placeholder="Escribe aquí tu mensaje…"></textarea></div>
       <p class="hint" id="tq-vars" style="margin-top:0;"></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
         <button class="primary" id="tq-save" style="flex:1;">${t ? 'Guardar cambios' : 'Guardar toque'}</button>

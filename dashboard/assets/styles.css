@@ -620,6 +620,11 @@ button.primary.sm { padding: var(--space-2) var(--space-4); font-size: var(--tex
     linear-gradient(135deg, var(--glass-border-b), var(--glass-border-a) 40%, transparent 70%) border-box;
   border: 1px solid transparent;
   border-radius: var(--radius-lg); max-width: 540px; width: 100%; padding: var(--space-6);
+  /* Si el contenido es más alto que la ventana, el modal se desplaza por dentro
+     (antes solo pasaba en móvil y en escritorio los botones quedaban fuera). */
+  max-height: calc(100vh - 2 * var(--space-6));
+  max-height: calc(100dvh - 2 * var(--space-6));
+  overflow-y: auto; overscroll-behavior: contain;
   box-shadow: var(--shadow-lg);
   backdrop-filter: blur(var(--glass-blur)) saturate(140%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
