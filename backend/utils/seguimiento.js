@@ -139,6 +139,17 @@ function ensureSchema() {
     VALUES (?, ?, ?, ?, ?, ?)
   `);
   PRESETS.forEach((p) => seed.run(p.audience, p.variant, p.label, p.subject, p.body, p.in_ab));
+
+  // Correcciones de redacción: se actualiza el texto solo de las versiones que todavía
+  // no se han enviado a nadie. Una vez usada, su texto queda congelado para no alterar
+  // la comparación de la prueba A/B.
+  const refresh = db.prepare(`
+    UPDATE seguimiento_presets SET label = ?, subject = ?, body = ?
+    WHERE audience = ? AND variant = ?
+      AND (subject != ? OR body != ? OR label != ?)
+      AND NOT EXISTS (SELECT 1 FROM seguimiento_envios e WHERE e.preset_id = seguimiento_presets.id)
+  `);
+  PRESETS.forEach((p) => refresh.run(p.label, p.subject, p.body, p.audience, p.variant, p.subject, p.body, p.label));
 }
 ensureSchema();
 
@@ -274,10 +285,40 @@ function baseUrl() {
 }
 function unsubscribeUrl(token) { return `${baseUrl()}/api/seguimiento/baja/${token}`; }
 
+// Texto del enlace: los de mapas se muestran como "Ver ubicación en el mapa" y los
+// demás enlaces muy largos como "Abrir enlace". Si es corto, se muestra tal cual.
+function linkLabel(url) {
+  let host = '';
+  try { host = new URL(url).hostname.toLowerCase(); } catch (e) { /* URL inválida: se muestra tal cual */ }
+  const isMap = host === 'maps.app.goo.gl' || host === 'maps.google.com' || /(^|\.)waze\.com$/.test(host)
+    || ((host === 'goo.gl' || /(^|\.)google\.[a-z.]+$/.test(host)) && /\/maps/.test(url));
+  if (isMap) return 'Ver ubicación en el mapa';
+  return url.length > 45 ? 'Abrir enlace' : null;
+}
+// Escapa el texto y convierte las URL en enlaces (sin arrastrar la puntuación final).
+function renderBodyHtml(text) {
+  const re = /https?:\/\/[^\s<>"]+/g;
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    let url = m[0];
+    let trail = '';
+    const t = /[.,;:!?)\]]+$/.exec(url);
+    if (t) { trail = t[0]; url = url.slice(0, -trail.length); }
+    out += esc(text.slice(last, m.index));
+    out += `<a href="${esc(url)}" style="color:#C9A24A;">${esc(linkLabel(url) || url)}</a>${esc(trail)}`;
+    last = m.index + m[0].length;
+  }
+  out += esc(text.slice(last));
+  return out.replace(/\r?\n/g, '<br>');
+}
+
 function buildHtml(bodyText, { leaderName, unsubUrl }) {
-  const bodyHtml = esc(bodyText)
-    .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#C9A24A;">$1</a>')
-    .replace(/\r?\n/g, '<br>');
+  const bodyHtml = renderBodyHtml(bodyText);
+  // "Enviado por X" solo si el texto no está ya firmado con ese nombre (evita repetirlo).
+  const signed = leaderName && String(bodyText).toLowerCase().includes(String(leaderName).toLowerCase());
+  const sentBy = leaderName && !signed ? `Enviado por ${esc(leaderName)}.<br>` : '';
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><title>SHM</title></head>
 <body style="margin:0;padding:0;background:#0B1B2B;font-family:'Helvetica Neue',Arial,sans-serif;color:#F5EFE2;">
@@ -287,7 +328,7 @@ function buildHtml(bodyText, { leaderName, unsubUrl }) {
         <tr><td style="padding:28px 36px 0 36px;font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">SHM</td></tr>
         <tr><td style="padding:18px 36px 8px 36px;font-size:15px;line-height:1.7;color:#E8DFC9;">${bodyHtml}</td></tr>
         <tr><td style="padding:18px 36px 28px 36px;font-size:11px;line-height:1.6;color:#8FA3B8;border-top:1px solid rgba(201,162,74,0.2);">
-          ${leaderName ? `Enviado por ${esc(leaderName)}.<br>` : ''}
+          ${sentBy}
           Si no quieres recibir más recordatorios, <a href="${unsubUrl}" style="color:#8FA3B8;">haz clic aquí</a>.
         </td></tr>
       </table>
