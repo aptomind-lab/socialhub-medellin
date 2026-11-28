@@ -251,6 +251,7 @@ async function sendAdminResetEmail({ to, name, distributorCode, password }) {
 }
 
 module.exports = {
+  sendViaResend,
   sendQrEmail,
   sendWelcomeEmail,
   sendPasswordResetEmail,

@@ -66,6 +66,7 @@ app.use('/api/gamification', require('./routes/gamification'));
 app.use('/api/rankings', require('./routes/rankings'));
 app.use('/api/systems', require('./routes/systems'));
 app.use('/api/promotions', require('./routes/promotions'));
+app.use('/api/seguimiento', require('./routes/seguimiento'));
 
 app.get('/g/:token', (req, res) => {
   const db = require('./db');
@@ -127,6 +128,10 @@ function runColorScheduler() {
 }
 runColorScheduler();
 setInterval(runColorScheduler, 60 * 60 * 1000);
+
+// Seguimiento: envía cada minuto los toques programados que ya vencieron.
+try { require('./utils/seguimiento').startScheduler(); }
+catch (e) { console.error('[seguimiento] no pudo iniciar el scheduler:', e.message); }
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {

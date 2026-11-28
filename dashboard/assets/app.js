@@ -198,6 +198,7 @@
     if (v === 'guests')     loadGuests();
     if (v === 'messages')   loadMessages();
     if (v === 'events')     loadEvents();
+    if (v === 'seguimiento') loadSeguimiento();
     if (v === 'profile')    loadProfile();
     if (v === 'scanner')    loadScanner();
     if (v !== 'scanner')    stopScanning();
@@ -2711,7 +2712,233 @@
   }
 
   // ============ EVENTS ============
-  async function loadEvents() {
+  // ============ SEGUIMIENTO (toques: correos programados por etapa del embudo) ============
+  const SEG_DAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+  const SEG_ORDER = [1, 2, 3, 4, 5, 6, 0]; // el picker empieza en lunes
+  const segEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const segLocal = (s) => (s ? s.replace('T', ' ') : '—');
+  const segDaysLabel = (arr) => arr.slice().sort((a, b) => SEG_ORDER.indexOf(a) - SEG_ORDER.indexOf(b)).map((d) => SEG_DAYS[d]).join(', ');
+  let cachedToques = [];
+
+  function segToqueStatus(t) {
+    if (t.status === 'sending') return ['gold', 'Enviando'];
+    if (t.recurring) return t.status === 'scheduled' ? ['green', 'Activo'] : ['gray', 'Detenido'];
+    return ({ scheduled: ['gold', 'Programado'], sent: ['green', 'Enviado'], cancelled: ['gray', 'Cancelado'] })[t.status] || ['gray', t.status];
+  }
+  function segToqueWhen(t) {
+    if (!t.recurring) {
+      return `${segLocal(t.send_at_local)}${t.bom_label ? `<div class="muted" style="font-size:12px;">B.O.M ${segEsc(t.bom_label)}</div>` : ''}`;
+    }
+    const before = t.audience === 'bom'
+      ? (t.days_before ? ` · ${t.days_before} día(s) antes del B.O.M` : ' · el mismo día del B.O.M')
+      : '';
+    const next = t.status === 'scheduled'
+      ? `<div class="muted" style="font-size:12px;">Próximo: ${segLocal(t.send_at_local)}${t.bom_label ? ` (B.O.M ${segEsc(t.bom_label)})` : ''}</div>`
+      : '';
+    return `Cada ${segDaysLabel(t.weekdays)} a las ${segEsc(t.send_time)}${before}${next}`;
+  }
+
+  async function loadSeguimiento() {
+    try {
+      const { toques } = await api('/api/seguimiento');
+      cachedToques = toques;
+      $('toques-tbody').innerHTML = toques.length ? toques.map((t) => {
+        const [cls, label] = segToqueStatus(t);
+        const result = t.runs_count
+          ? `${t.sent_count} correo(s)${t.recurring ? ` en ${t.runs_count} envío(s)` : ''}${t.failed_count ? ` · <span style="color:var(--danger-strong);">${t.failed_count} fallido(s)</span>` : ''}`
+          : '—';
+        const btn = (a, text) => `<button class="ghost-btn" data-toque-action="${a}" data-id="${t.id}">${text}</button>`;
+        const actions = [
+          t.status === 'scheduled' ? btn('edit', 'Editar') : '',
+          t.status === 'scheduled' ? btn('cancel', t.recurring ? 'Detener' : 'Cancelar') : '',
+          t.runs_count ? btn('view', 'Ver envíos') : '',
+          t.status === 'cancelled' ? btn('delete', 'Eliminar') : '',
+        ].join(' ');
+        return `<tr>
+          <td><strong>${segEsc(t.name)}</strong><div class="muted" style="font-size:12px;">${segEsc(t.subject)}</div></td>
+          <td>${segEsc(t.audience_label)}</td>
+          <td>${segToqueWhen(t)}</td>
+          <td><span class="tag ${cls}">${label}</span></td>
+          <td>${result}</td>
+          <td>${segEsc(t.creator_name)}</td>
+          <td>${actions}</td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="7" class="muted">Aún no hay toques. Crea el primero con "+ Nuevo toque".</td></tr>';
+    } catch (err) { handleErr(err); }
+  }
+
+  $('toques-tbody').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-toque-action]');
+    if (!b) return;
+    const id = parseInt(b.dataset.id, 10);
+    const t = cachedToques.find((x) => x.id === id);
+    if (!t) return loadSeguimiento(); // lista desactualizada: recargar
+    try {
+      if (b.dataset.toqueAction === 'edit') return openToqueModal(t);
+      if (b.dataset.toqueAction === 'view') return openToqueDetail(id);
+      if (b.dataset.toqueAction === 'cancel') {
+        const msg = t.recurring
+          ? `¿Detener el toque repetitivo "${t.name}"? No se enviarán más correos.`
+          : `¿Cancelar el toque "${t.name}"? No se enviará ningún correo.`;
+        if (!confirm(msg)) return;
+        await api(`/api/seguimiento/${id}/cancel`, { method: 'POST' });
+      }
+      if (b.dataset.toqueAction === 'delete') {
+        if (!confirm(`¿Eliminar el toque "${t.name}"?`)) return;
+        await api(`/api/seguimiento/${id}`, { method: 'DELETE' });
+      }
+      loadSeguimiento();
+    } catch (err) { alert(err.message); loadSeguimiento(); }
+  });
+
+  $('new-toque').addEventListener('click', () => openToqueModal(null));
+
+  async function openToqueDetail(id) {
+    try {
+      const { toque, envios } = await api(`/api/seguimiento/${id}`);
+      const rows = envios.length ? envios.map((e) => `<tr>
+          <td>${segEsc(e.full_name)}<div class="muted" style="font-size:12px;">${segEsc(e.email)}</div></td>
+          <td>${segEsc(e.occurrence)}</td>
+          <td>${e.status === 'sent' ? '<span class="tag green">Enviado</span>'
+            : e.status === 'failed' ? `<span class="tag red" title="${segEsc(e.error || '')}">Falló</span>`
+            : '<span class="tag gray">Pendiente</span>'}</td>
+        </tr>`).join('')
+        : '<tr><td colspan="3" class="muted">Este toque no ha tenido destinatarios (ningún book en esa etapa dentro de tu alcance).</td></tr>';
+      openModal(toque.name, `
+        <p class="hint" style="margin-top:0;">${segEsc(toque.audience_label)} · últimos envíos (hasta 500). En "Fecha" verás el B.O.M (o el día del envío).</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Book</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+    } catch (err) { alert(err.message); }
+  }
+
+  // Crear (t = null) o editar un toque programado. Al editar, el tipo y la audiencia no cambian.
+  async function openToqueModal(t) {
+    let meta;
+    try { meta = await api('/api/seguimiento/meta'); }
+    catch (err) { return alert(err.message); }
+    const audOf = (k) => meta.audiences.find((a) => a.key === k);
+    const boms = meta.boms.slice();
+    if (t && t.bom_date && !t.recurring && !boms.some((b) => b.bom_date === t.bom_date)) {
+      boms.push({ bom_date: t.bom_date, label: t.bom_label, books: 0 });
+    }
+
+    const audOpts = meta.audiences.map((a) =>
+      `<option value="${a.key}">${segEsc(a.label)}${a.count != null ? ` · ${a.count} book(s) ahora` : ''}</option>`).join('');
+    const bomOpts = boms.length
+      ? boms.map((b) => `<option value="${b.bom_date}">${segEsc(b.label)} · ${b.books} book(s)</option>`).join('')
+      : '<option value="">— no hay B.O.M con books pendientes —</option>';
+
+    openModal(t ? 'Editar toque' : 'Nuevo toque', `
+      <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${audOpts}</select></div>
+      <div class="field"><label>¿Cuándo se envía?</label>
+        <select id="tq-mode"><option value="once">Una sola vez</option><option value="recurring">Repetir cada semana</option></select></div>
+
+      <div id="tq-once">
+        <div class="field" id="tq-bom-wrap"><label>B.O.M al que va dirigido</label><select id="tq-bom">${bomOpts}</select></div>
+        <div class="field"><label>Fecha y hora de envío (hora Colombia)</label><input type="datetime-local" id="tq-send" /></div>
+      </div>
+
+      <div id="tq-rec" hidden>
+        <div class="field"><label>Días de envío</label>
+          <div class="day-picker" id="tq-days">${SEG_ORDER.map((d) => `<button type="button" class="day-chip" data-day="${d}">${SEG_DAYS[d]}</button>`).join('')}</div></div>
+        <div class="field"><label>Hora de envío (hora Colombia)</label><input type="time" id="tq-time" value="09:00" /></div>
+        <div class="field" id="tq-before-wrap"><label>Cuándo, respecto al B.O.M</label>
+          <select id="tq-before"><option value="0">El mismo día del B.O.M</option><option value="1">1 día antes</option><option value="2">2 días antes</option><option value="3">3 días antes</option></select></div>
+        <p class="hint" id="tq-rec-hint" style="margin-top:0;"></p>
+      </div>
+
+      <div class="field"><label>Nombre del toque</label><input type="text" id="tq-name" maxlength="120" placeholder="Ej. Recordatorio B.O.M" /></div>
+      <div class="field"><label>Asunto</label><input type="text" id="tq-subject" maxlength="200" placeholder="Ej. {nombre}, te esperamos" /></div>
+      <div class="field"><label>Texto del correo</label><textarea id="tq-body" rows="8" maxlength="5000" placeholder="Escribe aquí tu mensaje…"></textarea></div>
+      <p class="hint" id="tq-vars" style="margin-top:0;"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="primary" id="tq-save" style="flex:1;">${t ? 'Guardar cambios' : 'Guardar toque'}</button>
+        <button class="ghost-btn" id="tq-test" type="button">Enviarme una prueba</button>
+      </div>`);
+
+    const setDays = (arr) => $$('#tq-days .day-chip').forEach((b) => b.classList.toggle('on', arr.includes(parseInt(b.dataset.day, 10))));
+    const getDays = () => $$('#tq-days .day-chip.on').map((b) => parseInt(b.dataset.day, 10));
+
+    function refresh() {
+      const audience = $('tq-audience').value;
+      const recurring = $('tq-mode').value === 'recurring';
+      $('tq-once').hidden = recurring;
+      $('tq-rec').hidden = !recurring;
+      $('tq-bom-wrap').hidden = audience !== 'bom';
+      $('tq-before-wrap').hidden = audience !== 'bom';
+      $('tq-rec-hint').textContent = audience === 'bom'
+        ? 'Se enviará por cada B.O.M que caiga en los días elegidos, solo a los books de ese B.O.M que aún no hayan hecho show. Si un B.O.M no tiene books, no se envía nada.'
+        : 'Cada vez que llegue la hora, se enviará a los books que en ese momento sigan en esa etapa. Quien ya avanzó deja de recibirlo.';
+      $('tq-vars').innerHTML = `Puedes usar: ${audOf(audience).vars.map((v) => `<code>{${v}}</code>`).join(' ')}. El correo incluye un enlace para darse de baja.${audience !== 'bom' && !recurring ? ' Se envía a los books que estén en esa etapa en el momento del envío.' : ''}`;
+      // Al elegir "repetir" en B.O.M, sugerimos los días habituales (mar, jue, sáb).
+      if (recurring && audience === 'bom' && !getDays().length) setDays([2, 4, 6]);
+    }
+    $('tq-audience').addEventListener('change', refresh);
+    $('tq-mode').addEventListener('change', refresh);
+    $('tq-days').addEventListener('click', (e) => {
+      const b = e.target.closest('.day-chip');
+      if (b) b.classList.toggle('on');
+    });
+
+    // Valores iniciales / edición (asignados por JS para no tener que escapar atributos).
+    if (t) {
+      $('tq-audience').value = t.audience;
+      $('tq-mode').value = t.recurring ? 'recurring' : 'once';
+      $('tq-audience').disabled = true;
+      $('tq-mode').disabled = true;
+      $('tq-name').value = t.name;
+      $('tq-subject').value = t.subject;
+      $('tq-body').value = t.body;
+      if (t.recurring) {
+        setDays(t.weekdays);
+        $('tq-time').value = t.send_time;
+        $('tq-before').value = String(t.days_before || 0);
+      } else {
+        if (t.bom_date) $('tq-bom').value = t.bom_date;
+        $('tq-send').value = t.send_at_local;
+      }
+    } else {
+      const tomorrow = new Date(Date.now() - 5 * 3600e3 + 24 * 3600e3).toISOString().slice(0, 10);
+      $('tq-send').value = `${tomorrow}T09:00`;
+    }
+    refresh();
+
+    const payload = () => {
+      const audience = $('tq-audience').value;
+      const p = { audience, mode: $('tq-mode').value, name: $('tq-name').value.trim(), subject: $('tq-subject').value.trim(), body: $('tq-body').value.trim() };
+      if (p.mode === 'once') {
+        p.send_at_local = $('tq-send').value;
+        if (audience === 'bom') p.bom_date = $('tq-bom').value;
+      } else {
+        p.weekdays = getDays();
+        p.send_time = $('tq-time').value;
+        if (audience === 'bom') p.days_before = parseInt($('tq-before').value, 10);
+      }
+      return p;
+    };
+
+    $('tq-test').addEventListener('click', async () => {
+      const p = payload();
+      try {
+        const r = await api('/api/seguimiento/test', {
+          method: 'POST',
+          body: JSON.stringify({ audience: p.audience, subject: p.subject, body: p.body, bom_date: $('tq-bom').value || '' }),
+        });
+        alert(`Prueba enviada a ${r.sent_to}.`);
+      } catch (err) { alert(err.message); }
+    });
+    $('tq-save').addEventListener('click', async () => {
+      try {
+        await api(t ? `/api/seguimiento/${t.id}` : '/api/seguimiento', {
+          method: t ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload()),
+        });
+        closeModal();
+        loadSeguimiento();
+      } catch (err) { alert(err.message); }
+    });
+  }
+
+async function loadEvents() {
     const data = await api('/api/events');
     stageLabels = data.stage_labels || stageLabels;
     scannableStages = data.scannable_stages || [];

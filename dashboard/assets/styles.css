@@ -198,6 +198,36 @@ input:focus, select:focus {
   to   { box-shadow: 0 0 0 3px rgba(201, 162, 74, 0.14); }
 }
 input:focus-visible, select:focus-visible { outline: none; }
+
+textarea {
+  width: 100%; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border);
+  color: var(--ink); font-family: var(--font-sans); font-size: var(--text-base);
+  line-height: 1.5; resize: vertical; outline: none;
+  transition: border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+}
+textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(201, 162, 74, 0.14);
+}
+textarea:focus-visible { outline: none; }
+
+/* Selector de días de la semana (Seguimiento → toques repetitivos). */
+.day-picker { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.day-chip {
+  min-width: 52px; padding: var(--space-2) var(--space-3);
+  background: transparent; border: 1px solid var(--border); border-radius: var(--radius-pill);
+  color: var(--ink-2); font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 600;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.day-chip:active { transform: scale(0.96); }
+.day-chip.on {
+  background: rgba(201, 162, 74, 0.16); border-color: var(--accent-border); color: var(--accent-strong);
+}
+@media (max-width: 880px) { .day-chip { min-height: 44px; } }
 input.upper { text-transform: uppercase; letter-spacing: 3px; font-weight: 600; font-family: var(--font-mono); }
 
 /* Aproximación de "label flotante": el label ya precede al input/select en el
@@ -1038,6 +1068,7 @@ button.primary.sm { padding: var(--space-2) var(--space-4); font-size: var(--tex
   /* Touch targets globales — 44px mínimo, con espaciado generoso alrededor */
   .ghost-btn, button.primary.sm, button.primary { min-height: 44px; }
   input, select { min-height: 44px; font-size: 16px; /* evita zoom iOS */ }
+  textarea { font-size: 16px; }
   .nav-item { padding: var(--space-3) var(--space-3); min-height: 44px; display: flex; align-items: center; }
   .nav { gap: var(--space-2); }
   .menu-toggle { width: 46px; height: 46px; }
