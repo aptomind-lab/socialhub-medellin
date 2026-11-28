@@ -2755,7 +2755,7 @@
           t.status === 'cancelled' ? btn('delete', 'Eliminar') : '',
         ].join(' ');
         return `<tr>
-          <td><strong>${segEsc(t.name)}</strong><div class="muted" style="font-size:12px;">${segEsc(t.subject)}</div></td>
+          <td><strong>${segEsc(t.name)}</strong><div class="muted" style="font-size:12px;">${segEsc(t.content_label || t.subject)}</div></td>
           <td>${segEsc(t.audience_label)}</td>
           <td>${segToqueWhen(t)}</td>
           <td><span class="tag ${cls}">${label}</span></td>
@@ -2765,7 +2765,69 @@
         </tr>`;
       }).join('') : '<tr><td colspan="7" class="muted">Aún no hay toques. Crea el primero con "+ Nuevo toque".</td></tr>';
     } catch (err) { handleErr(err); }
+    // Resultados de la prueba A/B: solo Líder Supremo.
+    $('seg-ab-panel').hidden = me.role !== 'lider_supremo';
+    if (me.role === 'lider_supremo') loadSegAnalytics();
   }
+
+  // ---- Resultados de la prueba A/B (Líder Supremo) ----
+  async function loadSegAnalytics() {
+    try {
+      const { presets, stats, min_sample, audiences } = await api('/api/seguimiento/analytics');
+      const find = (aud, variant, source) => stats.find((s) => s.audience === aud && s.variant === variant && s.source === source);
+      const pct = (s) => (s && s.rate != null ? `${s.rate}%` : '—');
+      const note = (s) => {
+        if (!s || !s.closed) return '<span class="muted">Sin eventos cerrados</span>';
+        if (s.best) return '<span class="tag green">Mejor versión</span>';
+        if (!s.reliable) return `<span class="tag gray" title="Se necesitan al menos ${min_sample} envíos con evento cerrado para comparar">Muestra insuficiente (${s.closed}/${min_sample})</span>`;
+        return '';
+      };
+      const rows = [];
+      Object.keys(audiences).forEach((aud) => {
+        presets.filter((p) => p.audience === aud).forEach((p) => {
+          const ab = find(aud, p.variant, 'ab');
+          const manual = find(aud, p.variant, 'manual');
+          const state = p.active ? '<span class="tag green">Activa</span>' : '<span class="tag gray">Desactivada</span>';
+          rows.push(`<tr${p.active ? '' : ' class="row-inactive"'}>
+            <td>${segEsc(audiences[aud])}</td>
+            <td><strong>${segEsc(p.variant)}</strong> · ${segEsc(p.label)}${p.in_ab ? '' : ' <span class="muted">(fuera del A/B)</span>'}</td>
+            <td>${p.in_ab ? 'Al azar' : 'Elegida'}</td>
+            <td>${ab ? ab.sent : 0}</td><td>${ab ? ab.closed : 0}</td><td>${ab ? ab.shows : 0}</td>
+            <td><strong>${pct(ab)}</strong></td>
+            <td>${note(ab)} ${state}</td>
+            <td><button class="ghost-btn" data-preset-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? 'Desactivar' : 'Activar'}</button></td>
+          </tr>`);
+          if (manual) {
+            rows.push(`<tr>
+              <td>${segEsc(audiences[aud])}</td>
+              <td><strong>${segEsc(p.variant)}</strong> · ${segEsc(p.label)}</td>
+              <td>Elegida por el líder <span class="muted">(no cuenta en el A/B)</span></td>
+              <td>${manual.sent}</td><td>${manual.closed}</td><td>${manual.shows}</td><td>${pct(manual)}</td><td></td><td></td>
+            </tr>`);
+          }
+        });
+        const own = find(aud, 'PROPIO', 'manual');
+        if (own) {
+          rows.push(`<tr>
+            <td>${segEsc(audiences[aud])}</td><td><strong>Texto propio</strong></td><td>Escrito por el líder</td>
+            <td>${own.sent}</td><td>${own.closed}</td><td>${own.shows}</td><td>${pct(own)}</td><td></td><td></td>
+          </tr>`);
+        }
+      });
+      $('seg-ab-tbody').innerHTML = rows.join('');
+    } catch (err) { $('seg-ab-tbody').innerHTML = `<tr><td colspan="9" class="muted">${segEsc(err.message)}</td></tr>`; }
+  }
+
+  $('seg-ab-tbody').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-preset-toggle]');
+    if (!b) return;
+    const turnOn = b.dataset.active !== '1';
+    if (!turnOn && !confirm('¿Desactivar esta versión? Dejará de usarse en la prueba A/B y no se podrá elegir; el historial se conserva.')) return;
+    try {
+      await api(`/api/seguimiento/presets/${b.dataset.presetToggle}`, { method: 'PATCH', body: JSON.stringify({ active: turnOn }) });
+      loadSegAnalytics();
+    } catch (err) { alert(err.message); }
+  });
 
   $('toques-tbody').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-toque-action]');
@@ -2799,14 +2861,15 @@
       const rows = envios.length ? envios.map((e) => `<tr>
           <td>${segEsc(e.full_name)}<div class="muted" style="font-size:12px;">${segEsc(e.email)}</div></td>
           <td>${segEsc(e.occurrence)}</td>
+          <td>${e.variant ? segEsc(e.variant) : '<span class="muted">Propio</span>'}</td>
           <td>${e.status === 'sent' ? '<span class="tag green">Enviado</span>'
             : e.status === 'failed' ? `<span class="tag red" title="${segEsc(e.error || '')}">Falló</span>`
             : '<span class="tag gray">Pendiente</span>'}</td>
         </tr>`).join('')
-        : '<tr><td colspan="3" class="muted">Este toque no ha tenido destinatarios (ningún book en esa etapa dentro de tu alcance).</td></tr>';
+        : '<tr><td colspan="4" class="muted">Este toque no ha tenido destinatarios (ningún book en esa etapa dentro de tu alcance).</td></tr>';
       openModal(toque.name, `
-        <p class="hint" style="margin-top:0;">${segEsc(toque.audience_label)} · últimos envíos (hasta 500). En "Fecha" verás el B.O.M (o el día del envío).</p>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Book</th><th>Fecha</th><th>Estado</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+        <p class="hint" style="margin-top:0;">${segEsc(toque.audience_label)} · últimos envíos (hasta 500). En "Fecha" verás el B.O.M (o el día del envío); en "Versión", el correo que recibió cada book.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Book</th><th>Fecha</th><th>Versión</th><th>Estado</th></tr></thead><tbody>${rows}</tbody></table></div>`);
     } catch (err) { alert(err.message); }
   }
 
@@ -2816,6 +2879,8 @@
     try { meta = await api('/api/seguimiento/meta'); }
     catch (err) { return alert(err.message); }
     const audOf = (k) => meta.audiences.find((a) => a.key === k);
+    const presetsOf = (aud) => meta.presets.filter((p) => p.audience === aud);
+    const abOf = (aud) => presetsOf(aud).filter((p) => p.in_ab);
     const boms = meta.boms.slice();
     if (t && t.bom_date && !t.recurring && !boms.some((b) => b.bom_date === t.bom_date)) {
       boms.push({ bom_date: t.bom_date, label: t.bom_label, books: 0 });
@@ -2846,10 +2911,37 @@
         <p class="hint" id="tq-rec-hint" style="margin-top:0;"></p>
       </div>
 
-      <div class="field"><label>Nombre del toque</label><input type="text" id="tq-name" maxlength="120" placeholder="Ej. Recordatorio B.O.M" /></div>
-      <div class="field"><label>Asunto</label><input type="text" id="tq-subject" maxlength="200" placeholder="Ej. {nombre}, te esperamos" /></div>
-      <div class="field"><label>Texto del correo</label><textarea id="tq-body" rows="6" maxlength="5000" placeholder="Escribe aquí tu mensaje…"></textarea></div>
-      <p class="hint" id="tq-vars" style="margin-top:0;"></p>
+      <div class="field"><label>Datos del evento (aparecen en el correo)</label>
+        <div class="form-row form-row--duo" style="grid-template-columns:1fr 1fr;gap:8px;">
+          <input type="time" id="tq-ev-hora" aria-label="Hora del evento" />
+          <input type="text" id="tq-ev-dur" maxlength="60" placeholder="Duración (ej. 2 horas)" aria-label="Duración" />
+        </div>
+        <input type="text" id="tq-ev-lugar" maxlength="200" placeholder="Lugar o enlace (ej. Auditorio, Cra 43A #1-50)" style="margin-top:8px;" aria-label="Lugar" />
+        <p class="hint" id="tq-evdate" style="margin-top:8px;"></p>
+      </div>
+
+      <div class="field"><label>¿Qué correo envías?</label>
+        <select id="tq-content">
+          <option value="ab">Prueba A/B: el sistema reparte las versiones al azar (recomendado)</option>
+          <option value="preset">Elegir una versión preestablecida</option>
+          <option value="custom">Escribir el mío</option>
+        </select></div>
+
+      <div id="tq-ab-wrap">
+        <p class="hint" style="margin-top:0;">Cada persona recibe una de las versiones, repartidas en partes iguales. Así se mide cuál logra más asistencia. Todas dicen que su lugar ya está reservado.</p>
+        <details id="tq-ab-details"><summary class="muted" style="cursor:pointer;margin-bottom:8px;">Ver las versiones</summary><div id="tq-ab-list"></div></details>
+      </div>
+      <div id="tq-preset-wrap" hidden>
+        <div class="field"><label>Versión</label><select id="tq-preset"></select></div>
+        <div class="preset-preview" id="tq-preview"></div>
+      </div>
+      <div id="tq-custom-wrap" hidden>
+        <div class="field"><label>Asunto</label><input type="text" id="tq-subject" maxlength="200" placeholder="Ej. {nombre}, te esperamos" /></div>
+        <div class="field"><label>Texto del correo</label><textarea id="tq-body" rows="6" maxlength="5000" placeholder="Escribe aquí tu mensaje…"></textarea></div>
+        <p class="hint" id="tq-vars" style="margin-top:0;"></p>
+      </div>
+
+      <div class="field"><label>Nombre del toque (solo para ti)</label><input type="text" id="tq-name" maxlength="120" placeholder="Ej. Recordatorio B.O.M" /></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
         <button class="primary" id="tq-save" style="flex:1;">${t ? 'Guardar cambios' : 'Guardar toque'}</button>
         <button class="ghost-btn" id="tq-test" type="button">Enviarme una prueba</button>
@@ -2857,6 +2949,7 @@
 
     const setDays = (arr) => $$('#tq-days .day-chip').forEach((b) => b.classList.toggle('on', arr.includes(parseInt(b.dataset.day, 10))));
     const getDays = () => $$('#tq-days .day-chip.on').map((b) => parseInt(b.dataset.day, 10));
+    let lastDefaultHora = '';
 
     function refresh() {
       const audience = $('tq-audience').value;
@@ -2868,12 +2961,47 @@
       $('tq-rec-hint').textContent = audience === 'bom'
         ? 'Se enviará por cada B.O.M que caiga en los días elegidos, solo a los books de ese B.O.M que aún no hayan hecho show. Si un B.O.M no tiene books, no se envía nada.'
         : 'Cada vez que llegue la hora, se enviará a los books que en ese momento sigan en esa etapa. Quien ya avanzó deja de recibirlo.';
-      $('tq-vars').innerHTML = `Puedes usar: ${audOf(audience).vars.map((v) => `<code>{${v}}</code>`).join(' ')}. El correo incluye un enlace para darse de baja.${audience !== 'bom' && !recurring ? ' Se envía a los books que estén en esa etapa en el momento del envío.' : ''}`;
       // Al elegir "repetir" en B.O.M, sugerimos los días habituales (mar, jue, sáb).
       if (recurring && audience === 'bom' && !getDays().length) setDays([2, 4, 6]);
+
+      // Hora y fecha sugeridas del evento (de la sección Eventos).
+      const def = meta.event_defaults[audience];
+      const hora = $('tq-ev-hora');
+      if (def && def.time && (!hora.value || hora.value === lastDefaultHora)) hora.value = def.time;
+      lastDefaultHora = (def && def.time) || '';
+      $('tq-evdate').textContent = audience === 'bom'
+        ? 'La fecha del B.O.M sale del B.O.M que elijas arriba.'
+        : (def ? `Fecha del evento (según Eventos): ${def.date_label}.` : 'No hay un evento activo en Eventos para esta etapa; los correos que usan la fecha no se podrán guardar.');
+
+      // Contenido: A/B solo si hay 2+ versiones activas; "preset" lista las versiones del evento.
+      const abOk = abOf(audience).length >= 2;
+      const optAb = $('tq-content').querySelector('option[value="ab"]');
+      optAb.disabled = !abOk;
+      if (!abOk && $('tq-content').value === 'ab') $('tq-content').value = 'preset';
+      const mode = $('tq-content').value;
+      const sel = $('tq-preset');
+      const keep = sel.value;
+      sel.innerHTML = presetsOf(audience).map((p) =>
+        `<option value="${p.id}">Versión ${segEsc(p.variant)} · ${segEsc(p.label)}</option>`).join('');
+      // Si la versión del toque se desactivó después de crearlo, se conserva como opción.
+      if (t && t.preset_id && t.audience === audience && !presetsOf(audience).some((p) => p.id === t.preset_id)) {
+        sel.insertAdjacentHTML('beforeend', `<option value="${t.preset_id}">${segEsc(t.content_label || 'Versión actual')} (desactivada)</option>`);
+      }
+      if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
+      const chosen = presetsOf(audience).find((p) => String(p.id) === sel.value);
+      $('tq-preview').textContent = chosen ? `Asunto: ${chosen.subject}\n\n${chosen.body}` : '';
+      $('tq-ab-list').innerHTML = abOf(audience).map((p) =>
+        `<div style="margin-bottom:10px;"><strong>Versión ${segEsc(p.variant)} · ${segEsc(p.label)}</strong>
+         <div class="preset-preview">${segEsc(`Asunto: ${p.subject}\n\n${p.body}`)}</div></div>`).join('');
+      $('tq-ab-wrap').hidden = mode !== 'ab';
+      $('tq-preset-wrap').hidden = mode !== 'preset';
+      $('tq-custom-wrap').hidden = mode !== 'custom';
+      $('tq-vars').innerHTML = `Puedes usar: ${audOf(audience).vars.map((v) => `<code>{${v}}</code>`).join(' ')}. El correo incluye un enlace para darse de baja.`;
     }
     $('tq-audience').addEventListener('change', refresh);
     $('tq-mode').addEventListener('change', refresh);
+    $('tq-content').addEventListener('change', refresh);
+    $('tq-preset').addEventListener('change', refresh);
     $('tq-days').addEventListener('click', (e) => {
       const b = e.target.closest('.day-chip');
       if (b) b.classList.toggle('on');
@@ -2886,8 +3014,12 @@
       $('tq-audience').disabled = true;
       $('tq-mode').disabled = true;
       $('tq-name').value = t.name;
-      $('tq-subject').value = t.subject;
-      $('tq-body').value = t.body;
+      $('tq-content').value = t.content_mode;
+      $('tq-ev-hora').value = t.ev_hora || '';
+      $('tq-ev-dur').value = t.ev_duracion || '';
+      $('tq-ev-lugar').value = t.ev_lugar || '';
+      $('tq-subject').value = t.content_mode === 'custom' ? t.subject : '';
+      $('tq-body').value = t.content_mode === 'custom' ? t.body : '';
       if (t.recurring) {
         setDays(t.weekdays);
         $('tq-time').value = t.send_time;
@@ -2896,15 +3028,24 @@
         if (t.bom_date) $('tq-bom').value = t.bom_date;
         $('tq-send').value = t.send_at_local;
       }
+      refresh();
+      if (t.content_mode === 'preset' && t.preset_id) { $('tq-preset').value = String(t.preset_id); refresh(); }
     } else {
       const tomorrow = new Date(Date.now() - 5 * 3600e3 + 24 * 3600e3).toISOString().slice(0, 10);
       $('tq-send').value = `${tomorrow}T09:00`;
+      refresh();
     }
-    refresh();
 
     const payload = () => {
       const audience = $('tq-audience').value;
-      const p = { audience, mode: $('tq-mode').value, name: $('tq-name').value.trim(), subject: $('tq-subject').value.trim(), body: $('tq-body').value.trim() };
+      const content = $('tq-content').value;
+      const p = {
+        audience, mode: $('tq-mode').value, name: $('tq-name').value.trim(),
+        content_mode: content,
+        ev_hora: $('tq-ev-hora').value, ev_lugar: $('tq-ev-lugar').value.trim(), ev_duracion: $('tq-ev-dur').value.trim(),
+      };
+      if (content === 'custom') { p.subject = $('tq-subject').value.trim(); p.body = $('tq-body').value.trim(); }
+      if (content === 'preset') p.preset_id = parseInt($('tq-preset').value, 10);
       if (p.mode === 'once') {
         p.send_at_local = $('tq-send').value;
         if (audience === 'bom') p.bom_date = $('tq-bom').value;
@@ -2921,9 +3062,13 @@
       try {
         const r = await api('/api/seguimiento/test', {
           method: 'POST',
-          body: JSON.stringify({ audience: p.audience, subject: p.subject, body: p.body, bom_date: $('tq-bom').value || '' }),
+          body: JSON.stringify({
+            audience: p.audience, content_mode: p.content_mode, preset_id: p.preset_id,
+            subject: p.subject, body: p.body, bom_date: $('tq-bom').value || '',
+            ev_hora: p.ev_hora, ev_lugar: p.ev_lugar, ev_duracion: p.ev_duracion,
+          }),
         });
-        alert(`Prueba enviada a ${r.sent_to}.`);
+        alert(`Prueba enviada a ${r.sent_to}${r.count > 1 ? ` (${r.count} correos, uno por versión)` : ''}.`);
       } catch (err) { alert(err.message); }
     });
     $('tq-save').addEventListener('click', async () => {

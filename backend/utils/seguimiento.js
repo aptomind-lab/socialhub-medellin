@@ -18,27 +18,37 @@
 const db = require('../db');
 const { scopeUsersClause } = require('../middleware/auth');
 const { sendViaResend } = require('./email');
-const { TZ_OFFSET_HOURS, localDate } = require('./tz');
+const { TZ_OFFSET_HOURS, localDate, localTime } = require('./tz');
+const { nextOccurrencesForWeeklyEvent } = require('./calendar');
+const { PRESETS } = require('./seguimiento_presets');
 
 const LEADER_ROLES = ['lider_supremo', 'system_leader', 'module_leader'];
 const BASE_VARS = ['nombre', 'nombre_completo', 'lider'];
+const EVENT_VARS = ['hora', 'lugar', 'duracion']; // datos del evento que escribe quien crea el toque
 const AUDIENCES = {
   bom: {
     label: 'Books que aún no hacen show al B.O.M',
     short: 'Pendientes de B.O.M',
-    vars: [...BASE_VARS, 'fecha_bom'],
+    vars: [...BASE_VARS, 'fecha_bom', ...EVENT_VARS],
+    event_stage: 'BOM',        // events.stage_target del evento al que se les invita
+    show_stage: 'BOM',         // etapa que cuenta como "show" en el análisis
   },
   bit_ticket: {
     label: 'Hicieron show al B.O.M, tienen boleto para el B.I.T y aún no hacen show al B.I.T',
     short: 'Boleto B.I.T pendiente',
-    vars: BASE_VARS,
+    vars: [...BASE_VARS, 'fecha_bit', ...EVENT_VARS],
+    event_stage: 'BIT',
+    show_stage: 'BIT',
   },
   power_talk: {
     label: 'Hicieron show al B.I.T y aún no pasan a Power Talk',
     short: 'B.I.T → Power Talk',
-    vars: BASE_VARS,
+    vars: [...BASE_VARS, 'fecha_pt', ...EVENT_VARS],
+    event_stage: 'POWER_TALK',
+    show_stage: 'POWER_TALK',
   },
 };
+const CONTENT_MODES = ['custom', 'preset', 'ab'];
 const SEND_GAP_MS = 600; // Resend permite ~2 req/s
 
 function ensureSchema() {
@@ -93,7 +103,42 @@ function ensureSchema() {
       email      TEXT PRIMARY KEY,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    -- Correos preestablecidos (A/B/C + recordatorio R). El Líder Supremo puede
+    -- desactivar versiones; no se borran para conservar el historial.
+    CREATE TABLE IF NOT EXISTS seguimiento_presets (
+      id       INTEGER PRIMARY KEY AUTOINCREMENT,
+      audience TEXT    NOT NULL CHECK (audience IN ('bom','bit_ticket','power_talk')),
+      variant  TEXT    NOT NULL,
+      label    TEXT    NOT NULL,
+      subject  TEXT    NOT NULL,
+      body     TEXT    NOT NULL,
+      in_ab    INTEGER NOT NULL DEFAULT 1,
+      active   INTEGER NOT NULL DEFAULT 1,
+      UNIQUE(audience, variant)
+    );
   `);
+
+  // Columnas añadidas después de la primera versión (aditivas, seguras en producción).
+  const addColumn = (table, col, ddl) => {
+    const cols2 = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols2.some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+  };
+  addColumn('seguimiento_toques', 'content_mode', "TEXT NOT NULL DEFAULT 'custom'"); // custom | preset | ab
+  addColumn('seguimiento_toques', 'preset_id', 'INTEGER');
+  addColumn('seguimiento_toques', 'ev_hora', 'TEXT');
+  addColumn('seguimiento_toques', 'ev_lugar', 'TEXT');
+  addColumn('seguimiento_toques', 'ev_duracion', 'TEXT');
+  addColumn('seguimiento_envios', 'variant', 'TEXT');      // A/B/C/R, NULL = texto propio
+  addColumn('seguimiento_envios', 'preset_id', 'INTEGER');
+  addColumn('seguimiento_envios', 'event_date', 'TEXT');   // fecha del evento al que se les invitó
+
+  // Siembra de presets: solo los que no existan (no pisa ediciones ni desactivaciones).
+  const seed = db.prepare(`
+    INSERT OR IGNORE INTO seguimiento_presets (audience, variant, label, subject, body, in_ab)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  PRESETS.forEach((p) => seed.run(p.audience, p.variant, p.label, p.subject, p.body, p.in_ab));
 }
 ensureSchema();
 
@@ -151,14 +196,74 @@ function unknownVars(text, allowed) {
 function renderText(text, vars) {
   return String(text || '').replace(/\{(\w+)\}/g, (m, v) => (v in vars ? vars[v] : m));
 }
-function varsFor(guest, toque, leaderName) {
+// Variables {x} que usa un texto.
+function usedVars(...texts) {
+  const used = new Set();
+  texts.forEach((t) => String(t || '').replace(/\{(\w+)\}/g, (m, v) => { used.add(v); return m; }));
+  return used;
+}
+// '19:00' → '7:00 p. m.'
+function fmtHora(hhmm) {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm || '');
+  if (!m) return '';
+  let h = +m[1];
+  const suf = h >= 12 ? 'p. m.' : 'a. m.';
+  h = h % 12 || 12;
+  return `${h}:${m[2]} ${suf}`;
+}
+
+// Próxima fecha (y hora) del evento de la etapa de la audiencia, según Eventos
+// (los de su sistema + globales no ocultos). El A/B y las variables {fecha_bit} /
+// {fecha_pt} / la hora sugerida salen de aquí. Devuelve { date, time } o null.
+function nextEvent(audience, systemId, after = new Date()) {
+  const aud = AUDIENCES[audience];
+  if (!aud) return null;
+  let events;
+  try {
+    events = systemId == null
+      ? db.prepare('SELECT * FROM events WHERE stage_target = ? AND active = 1').all(aud.event_stage)
+      : db.prepare(`
+          SELECT * FROM events
+          WHERE stage_target = ? AND active = 1
+            AND (system_id = ? OR (system_id IS NULL AND id NOT IN (
+              SELECT event_id FROM event_hidden_for_system WHERE system_id = ?)))
+        `).all(aud.event_stage, systemId, systemId);
+  } catch (e) {
+    events = db.prepare('SELECT * FROM events WHERE stage_target = ? AND active = 1').all(aud.event_stage);
+  }
+  const today = localDate(after);
+  const nowHHMM = localTime(after);
+  const ref = new Date(today + 'T00:00:00Z');
+  let best = null;
+  for (const ev of events) {
+    let dates = [];
+    if (ev.recurrence_type === 'weekly' && ev.recurrence_days) {
+      dates = nextOccurrencesForWeeklyEvent(ev.recurrence_days, 2, ref);
+    } else if (ev.date && ev.date >= today) {
+      dates = [ev.date];
+    }
+    // Si el evento es hoy pero su hora ya pasó, el próximo es el siguiente.
+    const d = dates.find((x) => !(x === today && ev.event_time && ev.event_time <= nowHHMM));
+    if (d && (!best || d < best.date)) best = { date: d, time: ev.event_time || null };
+  }
+  return best;
+}
+
+function varsFor(guest, toque, leaderName, ctx = {}) {
   const full = String(guest.full_name || '').trim();
   const vars = {
     nombre: full.split(/\s+/)[0] || '',
     nombre_completo: full,
     lider: leaderName || '',
+    hora: fmtHora(toque.ev_hora),
+    lugar: toque.ev_lugar || '',
+    duracion: toque.ev_duracion || '',
   };
   if (toque.audience === 'bom' && toque.bom_date) vars.fecha_bom = formatBomDate(toque.bom_date);
+  if (ctx.eventDate) {
+    if (toque.audience === 'bit_ticket') vars.fecha_bit = formatBomDate(ctx.eventDate);
+    if (toque.audience === 'power_talk') vars.fecha_pt = formatBomDate(ctx.eventDate);
+  }
   return vars;
 }
 function esc(s) {
@@ -248,29 +353,80 @@ async function sendToque(toque) {
     : (utcToColombiaLocal(toque.send_at) || '').slice(0, 10);
   // Un recordatorio de B.O.M cuyo día ya pasó no tiene sentido (p.ej. servidor caído).
   const stale = toque.audience === 'bom' && toque.bom_date < localDate();
-  const skip = stale || creatorInactive;
+
+  // Fecha del evento al que se invita: para {fecha_bit}/{fecha_pt} y para medir el show.
+  const eventDate = toque.audience === 'bom'
+    ? toque.bom_date
+    : ((nextEvent(toque.audience, creator.system_id) || {}).date || null);
+
+  // Contenido: texto propio, una versión elegida, o prueba A/B (reparto equilibrado).
+  let fixed = null;
+  let variants = [];
+  if (toque.content_mode === 'preset') {
+    fixed = db.prepare('SELECT * FROM seguimiento_presets WHERE id = ?').get(toque.preset_id);
+  } else if (toque.content_mode === 'ab') {
+    variants = db.prepare(
+      'SELECT * FROM seguimiento_presets WHERE audience = ? AND in_ab = 1 AND active = 1 ORDER BY variant'
+    ).all(toque.audience);
+  }
+  const contentReady = toque.content_mode === 'custom' || !!fixed || variants.length > 0;
+  const texts = fixed ? [fixed.subject, fixed.body]
+    : toque.content_mode === 'ab' ? variants.flatMap((v) => [v.subject, v.body])
+    : [toque.subject, toque.body];
+  const needsDate = [...usedVars(...texts)].some((v) => v === 'fecha_bit' || v === 'fecha_pt');
+  const missingDate = needsDate && !eventDate;
+  if (!contentReady) console.warn(`[seguimiento] toque ${toque.id}: sin contenido disponible, se omite`);
+  if (missingDate) console.warn(`[seguimiento] toque ${toque.id}: no hay evento configurado en Eventos, se omite`);
+  const skip = stale || creatorInactive || !contentReady || missingDate;
+
+  // Equilibrio A/B: cada book recibe la versión que menos envíos lleva (empate al azar).
+  const counts = {};
+  if (variants.length) {
+    variants.forEach((v) => { counts[v.variant] = 0; });
+    db.prepare(`
+      SELECT e.variant, COUNT(*) AS c FROM seguimiento_envios e
+      JOIN seguimiento_toques t ON t.id = e.toque_id
+      WHERE t.audience = ? AND t.content_mode = 'ab' AND e.variant IS NOT NULL GROUP BY e.variant
+    `).all(toque.audience).forEach((r) => { if (r.variant in counts) counts[r.variant] = r.c; });
+  }
+  const pickVariant = () => {
+    const min = Math.min(...variants.map((v) => counts[v.variant]));
+    const pool = variants.filter((v) => counts[v.variant] === min);
+    const v = pool[Math.floor(Math.random() * pool.length)];
+    counts[v.variant] += 1;
+    return v;
+  };
 
   const configured = !!process.env.RESEND_API_KEY;
-  const insertEnvio = db.prepare(
-    "INSERT OR IGNORE INTO seguimiento_envios (toque_id, guest_id, occurrence, email, status) VALUES (?, ?, ?, ?, 'pending')"
-  );
+  const insertEnvio = db.prepare(`
+    INSERT OR IGNORE INTO seguimiento_envios (toque_id, guest_id, occurrence, email, status, variant, preset_id, event_date)
+    VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
+  `);
   const markEnvio = db.prepare(
     "UPDATE seguimiento_envios SET status = ?, error = ?, resend_id = ?, sent_at = datetime('now') WHERE toque_id = ? AND guest_id = ? AND occurrence = ?"
   );
 
   let sent = 0, failed = 0;
   for (const g of skip ? [] : recipientsFor(toque, creator)) {
+    const chosen = fixed || (variants.length ? pickVariant() : null);
     // 'pending' se inserta ANTES de enviar: si el proceso se cae a la mitad, al
     // retomar ese book se omite (como mucho un correo, nunca duplicados).
-    if (!insertEnvio.run(toque.id, g.id, occurrence, g.email).changes) continue;
+    const ins = insertEnvio.run(toque.id, g.id, occurrence, g.email,
+      chosen ? chosen.variant : null, chosen ? chosen.id : null, eventDate);
+    if (!ins.changes) {
+      if (variants.length && chosen) counts[chosen.variant] -= 1;
+      continue;
+    }
     try {
       if (!configured) throw new Error('RESEND_API_KEY no configurada');
-      const vars = varsFor(g, toque, creator.full_name);
-      const bodyText = renderText(toque.body, vars);
+      const vars = varsFor(g, toque, creator.full_name, { eventDate });
+      const subjectTpl = chosen ? chosen.subject : toque.subject;
+      const bodyTpl = chosen ? chosen.body : toque.body;
+      const bodyText = renderText(bodyTpl, vars);
       const unsubUrl = unsubscribeUrl(g.qr_token);
       const r = await sendViaResend({
         to: g.email,
-        subject: renderText(toque.subject, vars),
+        subject: renderText(subjectTpl, vars),
         html: buildHtml(bodyText, { leaderName: creator.full_name, unsubUrl }),
         text: `${bodyText}\n\n—\nSi no quieres recibir más recordatorios: ${unsubUrl}`,
       });
@@ -345,7 +501,8 @@ function startScheduler() {
 }
 
 module.exports = {
-  LEADER_ROLES, AUDIENCES,
+  LEADER_ROLES, AUDIENCES, CONTENT_MODES, EVENT_VARS,
+  usedVars, fmtHora, nextEvent,
   colombiaLocalToUtc, utcToColombiaLocal, formatBomDate, computeNextRun,
   unknownVars, renderText, varsFor, buildHtml, unsubscribeUrl,
   recipientsFor, audienceCount, startScheduler, processDueToques,

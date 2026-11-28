@@ -2,6 +2,12 @@
 // Solo lider_supremo / system_leader / module_leader. Cada uno ve y administra
 // únicamente los toques creados dentro de su alcance (misma regla scopeUsersClause
 // que el resto del dashboard), y un toque solo llega a los books de su alcance.
+//
+// Contenido de un toque (content_mode):
+//   custom → el líder escribe su propio asunto y texto.
+//   preset → una de las versiones preestablecidas (A/B/C o R = recordatorio).
+//   ab     → prueba A/B: el sistema reparte al azar (equilibrado) las versiones activas
+//            entre los destinatarios. Solo el Líder Supremo ve los resultados.
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const db = require('../db');
@@ -12,7 +18,9 @@ const S = require('../utils/seguimiento');
 
 const router = express.Router();
 const leaders = [requireAuth, requireRole(...S.LEADER_ROLES)];
+const supremo = [requireAuth, requireRole('lider_supremo')];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ───────────── PÚBLICO: baja de recordatorios ─────────────
 // GET solo muestra una confirmación; la baja se hace por POST para que los
@@ -40,14 +48,20 @@ router.post('/baja/:token', express.urlencoded({ extended: false }), (req, res) 
 });
 
 // ───────────── Helpers ─────────────
+const TOQUE_SELECT = `
+  SELECT t.*, cu.full_name AS creator_name, p.variant AS preset_variant, p.label AS preset_label
+  FROM seguimiento_toques t
+  JOIN users cu ON cu.id = t.created_by
+  LEFT JOIN seguimiento_presets p ON p.id = t.preset_id
+`;
 function visibleToque(id, actor) {
   const scope = scopeUsersClause(actor, 'cu');
-  return db.prepare(`
-    SELECT t.*, cu.full_name AS creator_name
-    FROM seguimiento_toques t
-    JOIN users cu ON cu.id = t.created_by
-    WHERE t.id = ? ${scope.sql}
-  `).get(id, ...scope.params);
+  return db.prepare(`${TOQUE_SELECT} WHERE t.id = ? ${scope.sql}`).get(id, ...scope.params);
+}
+function contentLabel(t) {
+  if (t.content_mode === 'ab') return 'Prueba A/B (al azar)';
+  if (t.content_mode === 'preset' && t.preset_variant) return `Versión ${t.preset_variant} · ${t.preset_label}`;
+  return null;
 }
 function shape(t) {
   return {
@@ -58,34 +72,87 @@ function shape(t) {
     send_time: t.send_time, days_before: t.days_before,
     bom_date: t.bom_date, bom_label: t.bom_date ? S.formatBomDate(t.bom_date) : null,
     send_at_local: S.utcToColombiaLocal(t.send_at), // única: hora fija · repetitivo: próximo envío
+    content_mode: t.content_mode, preset_id: t.preset_id, content_label: contentLabel(t),
+    ev_hora: t.ev_hora || '', ev_lugar: t.ev_lugar || '', ev_duracion: t.ev_duracion || '',
     subject: t.subject, body: t.body, status: t.status,
     creator_name: t.creator_name, created_by: t.created_by,
     last_run_local: S.utcToColombiaLocal(t.last_run_at),
     runs_count: t.runs_count, sent_count: t.sent_count, failed_count: t.failed_count,
   };
 }
-// Valida y normaliza el payload de crear/editar. Devuelve { error } o { value }.
-// Al editar, la audiencia y el tipo (una vez / repetitivo) no cambian.
-function validate(input, current) {
-  const audience = current ? current.audience : String(input.audience || '');
-  const aud = S.AUDIENCES[audience];
-  if (!aud) return { error: 'Elige a quién va dirigido el toque' };
-  const recurring = current ? !!current.recurring : input.mode === 'recurring';
 
-  const v = {
-    name: String(input.name ?? current?.name ?? '').trim(),
-    subject: String(input.subject ?? current?.subject ?? '').trim(),
-    body: String(input.body ?? current?.body ?? '').trim(),
-  };
-  if (!v.name || v.name.length > 120) return { error: 'Ponle un nombre al toque (máx. 120 caracteres)' };
-  if (!v.subject || v.subject.length > 200) return { error: 'El asunto es obligatorio (máx. 200 caracteres)' };
-  if (!v.body || v.body.length > 5000) return { error: 'El texto del correo es obligatorio (máx. 5000 caracteres)' };
-  const bad = [...S.unknownVars(v.subject, aud.vars), ...S.unknownVars(v.body, aud.vars)];
-  if (bad.length) {
-    return { error: `Variable(s) no disponible(s) en este tipo de toque: ${bad.map((b) => `{${b}}`).join(', ')}. Disponibles: ${aud.vars.map((a) => `{${a}}`).join(', ')}` };
+// Resuelve y valida el contenido (texto propio / versión / A/B) y los datos del evento.
+// Devuelve { error } o { mode, subject, body, presetId, items, ev }.
+//   items = plantillas que se usarían: [{ id, variant, subject, body }]
+function resolveContent(input, current, audience, actor) {
+  const aud = S.AUDIENCES[audience];
+  const mode = String(input.content_mode ?? current?.content_mode ?? 'custom');
+  if (!S.CONTENT_MODES.includes(mode)) return { error: 'Elige qué correo vas a enviar' };
+
+  let subject = '', body = '', presetId = null, items = [];
+  if (mode === 'custom') {
+    subject = String(input.subject ?? current?.subject ?? '').trim();
+    body = String(input.body ?? current?.body ?? '').trim();
+    if (!subject || subject.length > 200) return { error: 'El asunto es obligatorio (máx. 200 caracteres)' };
+    if (!body || body.length > 5000) return { error: 'El texto del correo es obligatorio (máx. 5000 caracteres)' };
+    const bad = [...S.unknownVars(subject, aud.vars), ...S.unknownVars(body, aud.vars)];
+    if (bad.length) {
+      return { error: `Variable(s) no disponible(s) en este tipo de toque: ${bad.map((b) => `{${b}}`).join(', ')}. Disponibles: ${aud.vars.map((a) => `{${a}}`).join(', ')}` };
+    }
+    items = [{ id: null, variant: null, subject, body }];
+  } else if (mode === 'preset') {
+    presetId = parseInt(input.preset_id ?? current?.preset_id, 10);
+    const p = Number.isInteger(presetId)
+      ? db.prepare('SELECT * FROM seguimiento_presets WHERE id = ?').get(presetId) : null;
+    // Al editar un toque, su versión actual sigue siendo válida aunque la hayan desactivado después.
+    const keepsCurrent = current && current.preset_id === presetId;
+    if (!p || p.audience !== audience || (!p.active && !keepsCurrent)) return { error: 'Elige una versión válida del correo' };
+    items = [p];
+  } else {
+    items = db.prepare(
+      'SELECT * FROM seguimiento_presets WHERE audience = ? AND in_ab = 1 AND active = 1 ORDER BY variant'
+    ).all(audience);
+    if (items.length < 2) return { error: 'Para la prueba A/B se necesitan al menos 2 versiones activas' };
   }
 
-  const out = { ...v, audience, recurring: recurring ? 1 : 0, weekdays: null, send_time: null, days_before: 0, bom_date: null, send_at: null };
+  // Datos del evento: solo se exigen los que el texto realmente usa.
+  const ev = {
+    ev_hora: String(input.ev_hora ?? current?.ev_hora ?? '').trim(),
+    ev_lugar: String(input.ev_lugar ?? current?.ev_lugar ?? '').trim(),
+    ev_duracion: String(input.ev_duracion ?? current?.ev_duracion ?? '').trim(),
+  };
+  if (ev.ev_hora && !HHMM.test(ev.ev_hora)) return { error: 'La hora del evento no es válida' };
+  if (ev.ev_lugar.length > 200) return { error: 'El lugar es demasiado largo (máx. 200 caracteres)' };
+  if (ev.ev_duracion.length > 60) return { error: 'La duración es demasiado larga (máx. 60 caracteres)' };
+  const used = S.usedVars(...items.flatMap((i) => [i.subject, i.body]));
+  if (used.has('hora') && !ev.ev_hora) return { error: 'Falta la hora del evento' };
+  if (used.has('lugar') && !ev.ev_lugar) return { error: 'Falta el lugar del evento' };
+  if (used.has('duracion') && !ev.ev_duracion) return { error: 'Falta la duración del evento (ej. 2 horas)' };
+  if ((used.has('fecha_bit') || used.has('fecha_pt')) && !S.nextEvent(audience, actor.system_id)) {
+    return { error: `No hay un evento ${aud.event_stage === 'BIT' ? 'B.I.T' : 'Power Talk'} activo en Eventos: lo necesito para poner la fecha en el correo` };
+  }
+  return { mode, subject, body, presetId, items, ev };
+}
+
+// Valida y normaliza el payload de crear/editar. Devuelve { error } o { value }.
+// Al editar, la audiencia y el tipo (una vez / repetitivo) no cambian.
+function validate(input, current, actor) {
+  const audience = current ? current.audience : String(input.audience || '');
+  if (!S.AUDIENCES[audience]) return { error: 'Elige a quién va dirigido el toque' };
+  const recurring = current ? !!current.recurring : input.mode === 'recurring';
+
+  const name = String(input.name ?? current?.name ?? '').trim();
+  if (!name || name.length > 120) return { error: 'Ponle un nombre al toque (máx. 120 caracteres)' };
+
+  const content = resolveContent(input, current, audience, actor);
+  if (content.error) return { error: content.error };
+
+  const out = {
+    name, audience, recurring: recurring ? 1 : 0,
+    content_mode: content.mode, preset_id: content.presetId,
+    subject: content.subject, body: content.body, ...content.ev,
+    weekdays: null, send_time: null, days_before: 0, bom_date: null, send_at: null,
+  };
 
   if (!recurring) {
     if (audience === 'bom') {
@@ -134,7 +201,8 @@ function validate(input, current) {
 
 // ───────────── Rutas protegidas ─────────────
 
-// Datos para el formulario: B.O.M próximos con books pendientes + tipos de toque.
+// Datos para el formulario: B.O.M próximos, tipos de toque, versiones activas y
+// hora/fecha sugeridas del evento (de Eventos).
 router.get('/meta', ...leaders, (req, res) => {
   const scope = scopeUsersClause(req.user, 'u');
   const boms = db.prepare(`
@@ -154,61 +222,134 @@ router.get('/meta', ...leaders, (req, res) => {
     key, label: a.label, short: a.short, vars: a.vars,
     count: key === 'bom' ? null : S.audienceCount(key, req.user), // books en esa etapa ahora mismo
   }));
-  res.json({ boms, audiences });
+  const presets = db.prepare(`
+    SELECT id, audience, variant, label, subject, body, in_ab
+    FROM seguimiento_presets WHERE active = 1 ORDER BY audience, variant
+  `).all();
+  const eventDefaults = {};
+  Object.keys(S.AUDIENCES).forEach((k) => {
+    const e = S.nextEvent(k, req.user.system_id);
+    eventDefaults[k] = e ? { date: e.date, time: e.time, date_label: S.formatBomDate(e.date) } : null;
+  });
+  res.json({ boms, audiences, presets, event_defaults: eventDefaults });
 });
 
 // Lista de toques visibles para ti.
 router.get('/', ...leaders, (req, res) => {
   const scope = scopeUsersClause(req.user, 'cu');
-  const rows = db.prepare(`
-    SELECT t.*, cu.full_name AS creator_name
-    FROM seguimiento_toques t
-    JOIN users cu ON cu.id = t.created_by
-    WHERE 1=1 ${scope.sql}
-    ORDER BY t.send_at DESC
-    LIMIT 300
-  `).all(...scope.params);
+  const rows = db.prepare(`${TOQUE_SELECT} WHERE 1=1 ${scope.sql} ORDER BY t.send_at DESC LIMIT 300`).all(...scope.params);
   res.json({ toques: rows.map(shape) });
 });
 
-// Correo de prueba a tu propio correo (con un invitado de ejemplo).
+// Correo(s) de prueba a tu propio correo (con un invitado de ejemplo).
+// En modo A/B se envía una prueba de cada versión activa para que las veas todas.
 const testLimiter = rateLimit({ windowMs: 60 * 1000, max: 5, message: { error: 'Demasiadas pruebas, espera un momento' } });
 router.post('/test', ...leaders, testLimiter, async (req, res) => {
   if (!req.user.email) return res.status(400).json({ error: 'Tu usuario no tiene correo registrado' });
   const audience = S.AUDIENCES[req.body.audience] ? req.body.audience : 'bom';
-  const subject = String(req.body.subject || '').trim();
-  const body = String(req.body.body || '').trim();
-  if (!subject || !body) return res.status(400).json({ error: 'Escribe asunto y texto para probar' });
-  const bad = [...S.unknownVars(subject, S.AUDIENCES[audience].vars), ...S.unknownVars(body, S.AUDIENCES[audience].vars)];
-  if (bad.length) return res.status(400).json({ error: `Variable(s) no disponible(s): ${bad.map((b) => `{${b}}`).join(', ')}` });
+  const content = resolveContent(req.body || {}, null, audience, req.user);
+  if (content.error) return res.status(400).json({ error: content.error });
 
   const bomDate = /^\d{4}-\d{2}-\d{2}$/.test(req.body.bom_date || '') ? req.body.bom_date : localDate();
-  const vars = S.varsFor({ full_name: 'Invitado de Ejemplo' }, { audience, bom_date: bomDate }, req.user.full_name);
-  const text = S.renderText(body, vars);
+  const ctxEvent = S.nextEvent(audience, req.user.system_id);
+  const eventDate = audience === 'bom' ? bomDate : (ctxEvent ? ctxEvent.date : localDate());
+  const fake = { audience, bom_date: bomDate, ...content.ev };
+  const vars = S.varsFor({ full_name: 'Invitado de Ejemplo' }, fake, req.user.full_name, { eventDate });
+
   try {
-    const r = await sendViaResend({
-      to: req.user.email,
-      subject: `[PRUEBA] ${S.renderText(subject, vars)}`,
-      html: S.buildHtml(text, { leaderName: req.user.full_name, unsubUrl: '#' }),
-      text,
-    });
-    if (r && r.skipped) return res.status(503).json({ error: 'El envío de correo no está configurado en el servidor' });
-    res.json({ ok: true, sent_to: req.user.email });
+    let sent = 0;
+    for (const it of content.items) {
+      const text = S.renderText(it.body, vars);
+      const r = await sendViaResend({
+        to: req.user.email,
+        subject: `[PRUEBA${it.variant ? ` · ${it.variant}` : ''}] ${S.renderText(it.subject, vars)}`,
+        html: S.buildHtml(text, { leaderName: req.user.full_name, unsubUrl: '#' }),
+        text,
+      });
+      if (r && r.skipped) return res.status(503).json({ error: 'El envío de correo no está configurado en el servidor' });
+      sent += 1;
+      if (sent < content.items.length) await sleep(600);
+    }
+    res.json({ ok: true, sent_to: req.user.email, count: sent });
   } catch (e) {
     res.status(502).json({ error: `No se pudo enviar la prueba: ${e.message}` });
   }
 });
 
+// ───────────── Solo Líder Supremo: resultados de la prueba A/B ─────────────
+// "Show" = el book llegó a la etapa del evento (B.O.M / B.I.T / Power Talk) después de
+// recibir el correo y hasta el día siguiente al evento. Solo se mide con envíos cuyo
+// evento ya terminó, para no subestimar los que aún no se realizan.
+router.get('/analytics', ...supremo, (req, res) => {
+  const presets = db.prepare(
+    'SELECT id, audience, variant, label, in_ab, active FROM seguimiento_presets ORDER BY audience, variant'
+  ).all();
+  const rows = db.prepare(`
+    SELECT t.audience AS audience,
+           COALESCE(e.variant, 'PROPIO') AS variant,
+           CASE WHEN t.content_mode = 'ab' THEN 'ab' ELSE 'manual' END AS source,
+           COUNT(*) AS sent,
+           SUM(CASE WHEN e.event_date IS NOT NULL
+                     AND date(e.event_date, '+1 day') < date('now', '-5 hours') THEN 1 ELSE 0 END) AS closed,
+           SUM(CASE WHEN e.event_date IS NOT NULL
+                     AND date(e.event_date, '+1 day') < date('now', '-5 hours')
+                     AND EXISTS (
+                       SELECT 1 FROM stage_history h
+                       WHERE h.guest_id = e.guest_id
+                         AND h.to_stage = CASE t.audience WHEN 'bom' THEN 'BOM' WHEN 'bit_ticket' THEN 'BIT' ELSE 'POWER_TALK' END
+                         AND h.scanned_at > e.sent_at
+                         AND date(h.scanned_at, '-5 hours') <= date(e.event_date, '+1 day')
+                     ) THEN 1 ELSE 0 END) AS shows
+    FROM seguimiento_envios e
+    JOIN seguimiento_toques t ON t.id = e.toque_id
+    WHERE e.status = 'sent'
+    GROUP BY t.audience, variant, source
+    ORDER BY t.audience, variant, source
+  `).all();
+  const MIN_N = 100; // por debajo de esto la diferencia entre versiones puede ser azar
+  const stats = rows.map((r) => ({
+    ...r,
+    pending: r.sent - r.closed,
+    rate: r.closed ? Math.round((r.shows / r.closed) * 1000) / 10 : null,
+    reliable: r.closed >= MIN_N,
+  }));
+  // Mejor versión por evento: solo entre envíos al azar con muestra suficiente.
+  const best = {};
+  stats.filter((s) => s.source === 'ab' && s.reliable).forEach((s) => {
+    if (!best[s.audience] || s.rate > best[s.audience].rate) best[s.audience] = s;
+  });
+  stats.forEach((s) => { s.best = !!(best[s.audience] && best[s.audience] === s); });
+  res.json({ presets, stats, min_sample: MIN_N, audiences: Object.fromEntries(Object.entries(S.AUDIENCES).map(([k, a]) => [k, a.short])) });
+});
+
+// Activar/desactivar una versión (no se borra: se conserva el historial). Siempre debe
+// quedar al menos una versión A/B activa por evento.
+router.patch('/presets/:id', ...supremo, (req, res) => {
+  const p = db.prepare('SELECT * FROM seguimiento_presets WHERE id = ?').get(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Versión no encontrada' });
+  const active = req.body && req.body.active ? 1 : 0;
+  if (!active && p.in_ab) {
+    const others = db.prepare(
+      'SELECT COUNT(*) AS c FROM seguimiento_presets WHERE audience = ? AND in_ab = 1 AND active = 1 AND id != ?'
+    ).get(p.audience, p.id).c;
+    if (others < 1) return res.status(409).json({ error: 'Debe quedar al menos una versión A/B activa para este evento' });
+  }
+  db.prepare('UPDATE seguimiento_presets SET active = ? WHERE id = ?').run(active, p.id);
+  res.json({ ok: true, active });
+});
+
 // Crear toque.
 router.post('/', ...leaders, (req, res) => {
-  const out = validate(req.body || {}, null);
+  const out = validate(req.body || {}, null, req.user);
   if (out.error) return res.status(400).json({ error: out.error });
   const v = out.value;
   const info = db.prepare(`
     INSERT INTO seguimiento_toques
-      (name, audience, recurring, bom_date, send_at, weekdays, send_time, days_before, subject, body, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(v.name, v.audience, v.recurring, v.bom_date, v.send_at, v.weekdays, v.send_time, v.days_before, v.subject, v.body, req.user.id);
+      (name, audience, recurring, bom_date, send_at, weekdays, send_time, days_before, subject, body,
+       content_mode, preset_id, ev_hora, ev_lugar, ev_duracion, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(v.name, v.audience, v.recurring, v.bom_date, v.send_at, v.weekdays, v.send_time, v.days_before,
+    v.subject, v.body, v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, req.user.id);
   res.status(201).json({ toque: shape(visibleToque(info.lastInsertRowid, req.user)) });
 });
 
@@ -217,7 +358,7 @@ router.get('/:id', ...leaders, (req, res) => {
   const t = visibleToque(req.params.id, req.user);
   if (!t) return res.status(404).json({ error: 'Toque no encontrado' });
   const envios = db.prepare(`
-    SELECT e.email, e.status, e.error, e.occurrence, e.sent_at, g.full_name
+    SELECT e.email, e.status, e.error, e.occurrence, e.sent_at, e.variant, g.full_name
     FROM seguimiento_envios e JOIN guests g ON g.id = e.guest_id
     WHERE e.toque_id = ? ORDER BY e.id DESC LIMIT 500
   `).all(t.id);
@@ -229,14 +370,16 @@ router.patch('/:id', ...leaders, (req, res) => {
   const t = visibleToque(req.params.id, req.user);
   if (!t) return res.status(404).json({ error: 'Toque no encontrado' });
   if (t.status !== 'scheduled') return res.status(409).json({ error: 'Solo se pueden editar toques programados' });
-  const out = validate(req.body || {}, t);
+  const out = validate(req.body || {}, t, req.user);
   if (out.error) return res.status(400).json({ error: out.error });
   const v = out.value;
   const r = db.prepare(`
     UPDATE seguimiento_toques
-       SET name=?, bom_date=?, send_at=?, weekdays=?, send_time=?, days_before=?, subject=?, body=?
+       SET name=?, bom_date=?, send_at=?, weekdays=?, send_time=?, days_before=?, subject=?, body=?,
+           content_mode=?, preset_id=?, ev_hora=?, ev_lugar=?, ev_duracion=?
      WHERE id=? AND status='scheduled'
-  `).run(v.name, v.bom_date, v.send_at, v.weekdays, v.send_time, v.days_before, v.subject, v.body, t.id);
+  `).run(v.name, v.bom_date, v.send_at, v.weekdays, v.send_time, v.days_before, v.subject, v.body,
+    v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, t.id);
   if (!r.changes) return res.status(409).json({ error: 'El toque ya empezó a enviarse' });
   res.json({ toque: shape(visibleToque(t.id, req.user)) });
 });
