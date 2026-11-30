@@ -36,60 +36,6 @@ router.get('/summary', requireAuth, (req, res) => {
   res.json(summary);
 });
 
-// Calendario semanal de TODOS los guests visibles. Devuelve por guest:
-//   id, full_name, color, color_manual, bit_date, power_talk_date, consecutive_full_weeks,
-//   total_attendances, weeks (cada una con días y estado).
-router.get('/calendar', requireAuth, (req, res) => {
-  const { module_id, filter } = req.query;
-  const scope = scopeUsersClause(req.user, 'u');
-  let sql = `
-    SELECT g.id, g.full_name, g.color, g.color_manual, g.bit_date, g.power_talk_date,
-           g.current_stage, u.full_name AS distributor_name, m.number AS module_number
-    FROM guests g
-    JOIN users u ON u.id = g.distributor_id
-    LEFT JOIN modules m ON m.id = u.module_id
-    WHERE g.current_stage != 'FIRMADO'
-      AND (g.power_talk_date IS NOT NULL
-           OR EXISTS (SELECT 1 FROM wg_attendance wa WHERE wa.guest_id = g.id))
-      ${scope.sql}
-  `;
-  const params = [...scope.params];
-  if (module_id) { sql += ' AND u.module_id = ?'; params.push(module_id); }
-  sql += ' ORDER BY g.bit_date DESC, g.full_name ASC';
-
-  const guests = db.prepare(sql).all(...params).map((g) => {
-    const cal = wg.getCalendarForGuest(g.id) || { weeks: [], consecutive_full_weeks: 0, total_attendances: 0, status: 'none' };
-    return {
-      id: g.id,
-      full_name: g.full_name,
-      distributor_name: g.distributor_name,
-      module_number: g.module_number,
-      color: g.color,
-      color_manual: g.color_manual,
-      bit_date: g.bit_date,
-      power_talk_date: g.power_talk_date,
-      current_stage: g.current_stage,
-      consecutive_full_weeks: cal.consecutive_full_weeks,
-      total_attendances: cal.total_attendances,
-      status: cal.status,
-      weeks: cal.weeks,
-    };
-  });
-
-  let filtered = guests;
-  if (filter === 'solid')      filtered = guests.filter((g) => g.consecutive_full_weeks >= 2);
-  if (filter === 'irregular')  filtered = guests.filter((g) => g.status === 'yellow');
-  if (filter === 'orange')     filtered = guests.filter((g) => g.color === 'orange');
-
-  const summary = {
-    solid:     guests.filter((g) => g.consecutive_full_weeks >= 2).length,
-    irregular: guests.filter((g) => g.status === 'yellow').length,
-    orange:    guests.filter((g) => g.color === 'orange').length,
-    total:     guests.length,
-  };
-  res.json({ guests: filtered, summary });
-});
-
 // Listado de invitados con su estado WG (filtrable)
 router.get('/guests', requireAuth, (req, res) => {
   const { status_filter, module_id } = req.query;

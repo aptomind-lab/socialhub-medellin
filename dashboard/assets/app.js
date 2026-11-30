@@ -201,7 +201,6 @@
     if (v === 'comparison') loadComparison();
     if (v === 'funnel')     loadFunnel();
     if (v === 'team')       loadTeam();
-    if (v === 'wg')         loadWG();
     if (v === 'modules')    loadModules();
     if (v === 'users')      loadUsers();
     if (v === 'guests')     loadGuests();
@@ -1458,70 +1457,13 @@
     `;
   }
 
-  // ============ WORKING GROUP ============
+  // ============ WORKING GROUP (insignia en la tabla de invitados) ============
   const WG_BADGE = {
     green:  { icon: '🟢', label: 'Sólido',          tag: 'green' },
     yellow: { icon: '🟡', label: 'En riesgo',       tag: 'gold' },
     red:    { icon: '🔴', label: 'Abandonó',        tag: 'red' },
     none:   { icon: '⚪', label: 'No ha asistido', tag: 'gray' },
   };
-
-  async function loadWG() {
-    try {
-      const filter = $('wg-filter').value || '';
-      const data = await api('/api/wg/calendar' + qs({ filter: filter || undefined, module_id: getFilters().module_id }));
-      $('wg-solid').textContent = data.summary.solid;
-      $('wg-irregular').textContent = data.summary.irregular;
-      $('wg-orange').textContent = data.summary.orange;
-
-      if (!data.guests.length) {
-        $('wg-calendar').innerHTML = '<div class="wg-empty">Sin seguimientos que coincidan con el filtro.</div>';
-        return;
-      }
-
-      $('wg-calendar').innerHTML = data.guests.map(renderWGCard).join('');
-    } catch (err) { handleErr(err); }
-  }
-
-  function renderWGCard(g) {
-    const weeksHtml = (g.weeks || []).map((w) => `
-      <div class="wg-week">
-        <div class="wg-week-label">Semana ${w.week_number} ${w.week_complete ? '✦' : ''}${w.week_finished && !w.week_complete ? ' · ' + w.missed_count + ' falta(s)' : ''}</div>
-        <div class="wg-day-row">${w.days.map(renderDay).join('')}</div>
-      </div>
-    `).join('') || '<div class="muted" style="font-size:12px;">Aún sin asistencias.</div>';
-
-    const meta = [
-      `<span>${g.distributor_name}${g.module_number ? ' · M' + g.module_number : ''}</span>`,
-      g.bit_date ? `<span>B.I.T: <strong>${g.bit_date}</strong></span>` : '',
-      g.consecutive_full_weeks ? `<span>Semanas consec.: <strong>${g.consecutive_full_weeks}</strong></span>` : '',
-    ].filter(Boolean).join('');
-
-    return `
-      <div class="wg-card">
-        <header class="wg-card-head">
-          <div>
-            <h4>${g.full_name}</h4>
-            <div class="wg-card-meta" style="margin-top:6px;">${meta}</div>
-          </div>
-          ${colorChip(g.color, g.color_manual)}
-        </header>
-        ${weeksHtml}
-      </div>
-    `;
-  }
-
-  const DAY_SHORT = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
-  function renderDay(d) {
-    const cls = d.is_future ? 'future' : (d.attended ? 'attended' : 'missed');
-    const icon = d.is_future ? '—' : (d.attended ? '✅' : '❌');
-    return `<span class="wg-day ${cls}" title="${d.date}">
-      <span class="wg-day-name">${DAY_SHORT[d.day]}</span>
-      <span>${icon}</span>
-    </span>`;
-  }
-
-  $('wg-filter').addEventListener('change', loadWG);
 
   // ============ MODULES ============
   async function loadModules() {

@@ -865,37 +865,6 @@ button.primary.sm { padding: var(--space-2) var(--space-4); font-size: var(--tex
   .scanner-preview-actions button { width: 100%; flex: none; }
 }
 
-/* ==== WG CALENDAR ==== */
-.wg-card {
-  background: rgba(0, 0, 0, 0.2); border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md); padding: var(--space-4) var(--space-5); margin-bottom: var(--space-4);
-}
-.wg-card-head {
-  display: flex; justify-content: space-between; align-items: center;
-  flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-4);
-  padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-soft);
-}
-.wg-card-head h4 { font-weight: 600; font-size: var(--text-lg); margin: 0; }
-.wg-card-meta { display: flex; gap: var(--space-4); flex-wrap: wrap; font-size: var(--text-xs); color: var(--ink-muted); }
-.wg-card-meta strong { color: var(--accent-strong); }
-.wg-week { margin-bottom: var(--space-3); }
-.wg-week:last-child { margin-bottom: 0; }
-.wg-week-label {
-  font-size: var(--text-2xs); letter-spacing: 0.14em;
-  color: var(--accent); text-transform: uppercase; margin-bottom: var(--space-2); font-weight: 600;
-}
-.wg-day-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.wg-day {
-  display: inline-flex; align-items: center; gap: var(--space-2);
-  padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm);
-  background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border-soft);
-  font-size: var(--text-xs); color: var(--ink-2);
-}
-.wg-day .wg-day-name { font-size: var(--text-2xs); letter-spacing: 0.08em; color: var(--ink-muted); text-transform: uppercase; }
-.wg-day.attended  { background: rgba(70, 176, 168, 0.16); border-color: rgba(70, 176, 168, 0.38); color: #8FE0D8; }
-.wg-day.missed    { background: rgba(220, 60, 70, 0.12); border-color: rgba(220, 90, 100, 0.38); color: var(--danger-strong); }
-.wg-day.future    { opacity: 0.45; }
-.wg-empty { color: var(--ink-muted); font-size: var(--text-sm); padding: var(--space-6) 0; text-align: center; }
 
 /* ==== ONBOARDING (primer login) ==== */
 #onboarding-screen.active {
@@ -1397,7 +1366,7 @@ body.module-gate-open #app-screen .view {
 /* ==== Metanoia — detalles transversales del sistema visual ==== */
 /* Etiquetas de campo y de dato: monoespaciada, como en un instrumento de medida. */
 .filter label, .form-row label, .modal-body label, .scanner-event label, .profile-label,
-.field-label-sm, .wg-week-label, .funnel-input-label {
+.field-label-sm, .funnel-input-label {
   font-family: var(--font-mono); font-weight: 500; letter-spacing: 0.08em;
 }
 /* Cifras: monoespaciada y tabular, para que las columnas alineen. */
