@@ -568,20 +568,40 @@
             <h3>Toques programados</h3>
             <button id="new-toque" class="primary sm" type="button">+ Nuevo toque</button>
           </header>
-          <p class="hint">Programa correos para empujar a los books por el embudo: que hagan show al B.O.M, que lleguen al B.I.T con su boleto, o que pasen del B.I.T a Power Talk. Puedes enviarlos una sola vez o repetirlos cada semana en los días y la hora que elijas. Cada toque se dirige según los eventos activos de la sección Eventos: llega solo a los books recién registrados para el evento de esa semana (no a los de eventos pasados) que están dentro de tu alcance; si un book ya avanzó cuando llegue la hora, no se le envía.</p>
+          <p class="hint">Programa correos para empujar a los books por el embudo. Hay dos tipos: <strong>recordatorios</strong> del próximo evento (B.O.M, B.I.T con boleto, Power Talk) y <strong>retargeting</strong> para quienes no llegaron (no-show) o tienen el boleto sin pagar o con saldo pendiente. Puedes enviarlos una sola vez o repetirlos cada semana. Antes de programar puedes ver a quién le llegaría. Cada persona recibe un máximo de correos por día para no saturarla, y quien se da de baja o cuyo correo rebota deja de recibir toques.</p>
           <div class="table-wrap"><table class="table">
-            <thead><tr><th>Toque</th><th>B.O.M</th><th>Envío (hora Colombia)</th><th>Estado</th><th>Resultado</th><th>Creado por</th><th></th></tr></thead>
+            <thead><tr><th>Toque</th><th>Dirigido a</th><th>Envío (hora Colombia)</th><th>Estado</th><th>Resultado</th><th>Creado por</th><th></th></tr></thead>
             <tbody id="toques-tbody"></tbody>
+          </table></div>
+        </article>
+
+        <!-- Correos con problemas (rebotes y quejas dentro de tu alcance) -->
+        <article class="panel" id="seg-problems-panel" hidden>
+          <header class="panel-head"><h3>Correos con problemas</h3></header>
+          <p class="hint" style="margin-top:0;">Books de tu equipo cuyo correo rebotó o que marcaron un toque como spam. Conviene corregir su correo o contactarlos por otro medio. Los que tienen rebote definitivo o queja dejan de recibir toques automáticamente.</p>
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>Book</th><th>Correo</th><th>Toque</th><th>Problema</th><th>Fecha</th><th>Estado</th></tr></thead>
+            <tbody id="seg-problems-tbody"></tbody>
           </table></div>
         </article>
 
         <!-- Resultados de la prueba A/B: solo Líder Supremo -->
         <article class="panel" id="seg-ab-panel" hidden>
           <header class="panel-head"><h3>Resultados de la prueba A/B</h3></header>
-          <p class="hint" style="margin-top:0;">Un book cuenta como <strong>show</strong> si llegó a la etapa del evento (B.O.M, B.I.T o Power Talk) después de recibir el correo y hasta el día siguiente al evento. Solo se mide con envíos cuyo evento ya terminó. La comparación válida es la de las filas "Al azar"; no descartes una versión con menos de 100 envíos cerrados.</p>
+          <p class="hint" style="margin-top:0;">En los <strong>recordatorios</strong>, un book cuenta como show si llegó a la etapa del evento después de recibir el correo y hasta el día siguiente al evento. En el <strong>retargeting</strong>, cuenta como recuperado si dentro de la ventana siguiente (7 o 14 días) hizo show o pagó/completó su boleto, según el grupo. Solo se mide con envíos ya cerrados. "Abrieron" y "Clics" vienen del proveedor de correo y son orientativos. La comparación válida es la de las filas "Al azar"; no descartes una versión con menos de 100 envíos cerrados.</p>
           <div class="table-wrap"><table class="table">
-            <thead><tr><th>Evento</th><th>Versión</th><th>Cómo se envió</th><th>Enviados</th><th>Evento cerrado</th><th>Shows</th><th>% show</th><th>Estado</th><th></th></tr></thead>
+            <thead><tr><th>Grupo</th><th>Versión</th><th>Cómo se envió</th><th>Enviados</th><th>Cerrados</th><th>Show / recuperado</th><th>%</th><th>Abrieron</th><th>Clics</th><th>Estado</th><th></th></tr></thead>
             <tbody id="seg-ab-tbody"></tbody>
+          </table></div>
+        </article>
+
+        <!-- Correos suprimidos: solo Líder Supremo -->
+        <article class="panel" id="seg-supp-panel" hidden>
+          <header class="panel-head"><h3>Correos que no reciben toques</h3></header>
+          <p class="hint" style="margin-top:0;">Se suprimen solos cuando alguien se da de baja, el correo rebota de forma definitiva o marca el correo como spam. Reactiva uno solo si confirmaste que es válido o la persona lo pidió.</p>
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>Correo</th><th>Book</th><th>Motivo</th><th>Fecha</th><th></th></tr></thead>
+            <tbody id="seg-supp-tbody"></tbody>
           </table></div>
         </article>
       </section>

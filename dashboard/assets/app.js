@@ -2718,6 +2718,17 @@
   const segEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const segLocal = (s) => (s ? s.replace('T', ' ') : '—');
   const segDaysLabel = (arr) => arr.slice().sort((a, b) => SEG_ORDER.indexOf(a) - SEG_ORDER.indexOf(b)).map((d) => SEG_DAYS[d]).join(', ');
+  const segKey = (t) => `${t.audience}:${t.segment || 'upcoming'}`;
+  const SEG_HINTS = {
+    'bom:upcoming': 'Solo llega a los books asignados al B.O.M que elijas (por su fecha) y que aún no han hecho show. Los registrados para otros B.O.M no reciben nada.',
+    'bit_ticket:upcoming': 'Books con boleto (Pago o Abonado) para el próximo B.I.T que aún no hacen show. Se usa la fecha de B.I.T asignada al book; si no tiene, entran los boletos conseguidos desde el B.I.T anterior.',
+    'power_talk:upcoming': 'Books que hicieron show al B.I.T desde el Power Talk anterior y aún no pasan al Power Talk.',
+    'bom:noshow': 'Books cuyo B.O.M ya pasó y no hicieron show (siguen en Registro). Se les invita al próximo B.O.M; su acceso (QR de registro) sigue activo.',
+    'bit_ticket:noshow': 'Books con boleto pagado o abonado cuyo B.I.T ya pasó y no hicieron show. Se les invita al próximo B.I.T.',
+    'power_talk:noshow': 'Books que hicieron show al B.I.T pero no llegaron al Power Talk. Se les invita al próximo Power Talk.',
+    'bit_ticket:nopago': 'Books que apartaron su boleto del B.I.T pero no lo han pagado. Si ya pagaron y tú actualizaste su etapa, dejan de recibirlo.',
+    'bit_ticket:abonado': 'Books que abonaron a su boleto del B.I.T pero aún deben el saldo. Al completar el pago (etapa Boleto Pago) dejan de recibirlo.',
+  };
   let cachedToques = [];
 
   function segToqueStatus(t) {
@@ -2726,16 +2737,28 @@
     return ({ scheduled: ['gold', 'Programado'], sent: ['green', 'Enviado'], cancelled: ['gray', 'Cancelado'] })[t.status] || ['gray', t.status];
   }
   function segToqueWhen(t) {
+    const tiedToBom = t.audience === 'bom' && !t.retarget;
     if (!t.recurring) {
-      return `${segLocal(t.send_at_local)}${t.bom_label ? `<div class="muted" style="font-size:12px;">B.O.M ${segEsc(t.bom_label)}</div>` : ''}`;
+      return `${segLocal(t.send_at_local)}${t.bom_label && tiedToBom ? `<div class="muted" style="font-size:12px;">B.O.M ${segEsc(t.bom_label)}</div>` : ''}`;
     }
-    const before = t.audience === 'bom'
+    const before = tiedToBom
       ? (t.days_before ? ` · ${t.days_before} día(s) antes del B.O.M` : ' · el mismo día del B.O.M')
       : '';
     const next = t.status === 'scheduled'
-      ? `<div class="muted" style="font-size:12px;">Próximo: ${segLocal(t.send_at_local)}${t.bom_label ? ` (B.O.M ${segEsc(t.bom_label)})` : ''}</div>`
+      ? `<div class="muted" style="font-size:12px;">Próximo: ${segLocal(t.send_at_local)}${t.bom_label && tiedToBom ? ` (B.O.M ${segEsc(t.bom_label)})` : ''}</div>`
       : '';
     return `Cada ${segDaysLabel(t.weekdays)} a las ${segEsc(t.send_time)}${before}${next}`;
+  }
+  function segToqueResult(t) {
+    if (!t.runs_count) return '—';
+    const parts = [`${t.sent_count} correo(s)${t.recurring ? ` en ${t.runs_count} envío(s)` : ''}`];
+    if (t.opened_count) parts.push(`${t.opened_count} abrieron`);
+    if (t.clicked_count) parts.push(`${t.clicked_count} con clic`);
+    let html = parts.join(' · ');
+    if (t.failed_count) html += ` · <span style="color:var(--danger-strong);">${t.failed_count} fallido(s)</span>`;
+    if (t.problem_count) html += ` · <span style="color:var(--danger-strong);">${t.problem_count} rebote(s)/queja(s)</span>`;
+    if (t.skipped_count) html += `<div class="muted" style="font-size:12px;" title="Para no saturar a nadie, a quien ya recibió el máximo de correos en ese lapso se le omite en este envío.">${t.skipped_count} omitido(s) por el tope</div>`;
+    return html;
   }
 
   async function loadSeguimiento() {
@@ -2744,9 +2767,6 @@
       cachedToques = toques;
       $('toques-tbody').innerHTML = toques.length ? toques.map((t) => {
         const [cls, label] = segToqueStatus(t);
-        const result = t.runs_count
-          ? `${t.sent_count} correo(s)${t.recurring ? ` en ${t.runs_count} envío(s)` : ''}${t.failed_count ? ` · <span style="color:var(--danger-strong);">${t.failed_count} fallido(s)</span>` : ''}`
-          : '—';
         const btn = (a, text) => `<button class="ghost-btn" data-toque-action="${a}" data-id="${t.id}">${text}</button>`;
         const actions = [
           t.status === 'scheduled' ? btn('edit', 'Editar') : '',
@@ -2756,66 +2776,116 @@
         ].join(' ');
         return `<tr>
           <td><strong>${segEsc(t.name)}</strong><div class="muted" style="font-size:12px;">${segEsc(t.content_label || t.subject)}</div></td>
-          <td>${segEsc(t.audience_label)}</td>
+          <td>${segEsc(t.audience_label)}${t.retarget ? `<div class="muted" style="font-size:12px;">Últimos ${t.window_days || 14} días</div>` : ''}</td>
           <td>${segToqueWhen(t)}</td>
           <td><span class="tag ${cls}">${label}</span></td>
-          <td>${result}</td>
+          <td>${segToqueResult(t)}</td>
           <td>${segEsc(t.creator_name)}</td>
           <td>${actions}</td>
         </tr>`;
       }).join('') : '<tr><td colspan="7" class="muted">Aún no hay toques. Crea el primero con "+ Nuevo toque".</td></tr>';
     } catch (err) { handleErr(err); }
-    // Resultados de la prueba A/B: solo Líder Supremo.
-    $('seg-ab-panel').hidden = me.role !== 'lider_supremo';
-    if (me.role === 'lider_supremo') loadSegAnalytics();
+    loadSegProblems();
+    // Resultados de la prueba A/B y correos suprimidos: solo Líder Supremo.
+    const isSupremo = me.role === 'lider_supremo';
+    $('seg-ab-panel').hidden = !isSupremo;
+    $('seg-supp-panel').hidden = !isSupremo;
+    if (isSupremo) { loadSegAnalytics(); loadSegSuppressed(); }
   }
+
+  // ---- Correos con problemas (rebotes y quejas dentro de tu alcance) ----
+  async function loadSegProblems() {
+    try {
+      const { problems } = await api('/api/seguimiento/problems');
+      $('seg-problems-panel').hidden = !problems.length;
+      $('seg-problems-tbody').innerHTML = problems.map((p) => `<tr>
+        <td>${segEsc(p.name)}</td>
+        <td>${segEsc(p.email)}</td>
+        <td>${segEsc(p.toque_name)}</td>
+        <td><span class="tag red">${p.problem === 'spam' ? 'Marcó spam' : 'Rebote'}</span><div class="muted" style="font-size:12px;">${segEsc(p.detail)}</div></td>
+        <td>${segLocal(p.at_local)}</td>
+        <td>${p.suppressed ? '<span class="tag gray">Ya no recibe toques</span>' : '<span class="muted">Puede reintentarse</span>'}</td>
+      </tr>`).join('');
+    } catch (err) { $('seg-problems-panel').hidden = true; }
+  }
+
+  // ---- Correos suprimidos (Líder Supremo) ----
+  const SEG_REASON = { baja: 'Se dio de baja', rebote: 'Correo inválido (rebote)', queja: 'Lo marcó como spam' };
+  async function loadSegSuppressed() {
+    try {
+      const { suppressed } = await api('/api/seguimiento/suppressed');
+      $('seg-supp-tbody').innerHTML = suppressed.length ? suppressed.map((s) => `<tr>
+        <td>${segEsc(s.email)}</td>
+        <td>${segEsc(s.full_name || '—')}</td>
+        <td>${segEsc(SEG_REASON[s.reason] || s.reason)}</td>
+        <td>${segLocal(s.at_local)}</td>
+        <td><button class="ghost-btn" data-reactivate="${segEsc(s.email)}">Reactivar</button></td>
+      </tr>`).join('') : '<tr><td colspan="5" class="muted">Ningún correo suprimido.</td></tr>';
+    } catch (err) { $('seg-supp-tbody').innerHTML = `<tr><td colspan="5" class="muted">${segEsc(err.message)}</td></tr>`; }
+  }
+  $('seg-supp-tbody').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-reactivate]');
+    if (!b) return;
+    const email = b.dataset.reactivate;
+    if (!confirm(`¿Reactivar ${email}? Volverá a recibir toques. Hazlo solo si confirmaste que el correo es válido o la persona lo pidió; si vuelve a rebotar, se suprimirá otra vez.`)) return;
+    try {
+      await api(`/api/seguimiento/suppressed/${encodeURIComponent(email)}`, { method: 'DELETE' });
+      loadSegSuppressed();
+      loadSegProblems();
+    } catch (err) { alert(err.message); }
+  });
 
   // ---- Resultados de la prueba A/B (Líder Supremo) ----
   async function loadSegAnalytics() {
     try {
-      const { presets, stats, min_sample, audiences } = await api('/api/seguimiento/analytics');
-      const find = (aud, variant, source) => stats.find((s) => s.audience === aud && s.variant === variant && s.source === source);
+      const { presets, stats, min_sample, segments } = await api('/api/seguimiento/analytics');
+      const find = (aud, seg, variant, source) => stats.find((s) => s.audience === aud && s.segment === seg && s.variant === variant && s.source === source);
       const pct = (s) => (s && s.rate != null ? `${s.rate}%` : '—');
+      const rate = (n, r) => (n ? `${n} <span class="muted">(${r}%)</span>` : '0');
       const note = (s) => {
-        if (!s || !s.closed) return '<span class="muted">Sin eventos cerrados</span>';
+        if (!s || !s.closed) return '<span class="muted">Sin resultados cerrados</span>';
         if (s.best) return '<span class="tag green">Mejor versión</span>';
-        if (!s.reliable) return `<span class="tag gray" title="Se necesitan al menos ${min_sample} envíos con evento cerrado para comparar">Muestra insuficiente (${s.closed}/${min_sample})</span>`;
+        if (!s.reliable) return `<span class="tag gray" title="Se necesitan al menos ${min_sample} envíos cerrados para comparar">Muestra insuficiente (${s.closed}/${min_sample})</span>`;
         return '';
       };
+      const reach = (s) => (s ? `<td>${rate(s.opened, s.open_rate)}</td><td>${rate(s.clicked, s.click_rate)}</td>` : '<td></td><td></td>');
       const rows = [];
-      Object.keys(audiences).forEach((aud) => {
-        presets.filter((p) => p.audience === aud).forEach((p) => {
-          const ab = find(aud, p.variant, 'ab');
-          const manual = find(aud, p.variant, 'manual');
+      Object.keys(segments).forEach((key) => {
+        const [aud, seg] = key.split(':');
+        const label = segments[key].short;
+        presets.filter((p) => p.audience === aud && p.segment === seg).forEach((p) => {
+          const ab = find(aud, seg, p.variant, 'ab');
+          const manual = find(aud, seg, p.variant, 'manual');
           const state = p.active ? '<span class="tag green">Activa</span>' : '<span class="tag gray">Desactivada</span>';
           rows.push(`<tr${p.active ? '' : ' class="row-inactive"'}>
-            <td>${segEsc(audiences[aud])}</td>
+            <td>${segEsc(label)}</td>
             <td><strong>${segEsc(p.variant)}</strong> · ${segEsc(p.label)}${p.in_ab ? '' : ' <span class="muted">(fuera del A/B)</span>'}</td>
             <td>${p.in_ab ? 'Al azar' : 'Elegida'}</td>
             <td>${ab ? ab.sent : 0}</td><td>${ab ? ab.closed : 0}</td><td>${ab ? ab.shows : 0}</td>
             <td><strong>${pct(ab)}</strong></td>
+            ${reach(ab)}
             <td>${note(ab)} ${state}</td>
             <td><button class="ghost-btn" data-preset-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? 'Desactivar' : 'Activar'}</button></td>
           </tr>`);
           if (manual) {
             rows.push(`<tr>
-              <td>${segEsc(audiences[aud])}</td>
+              <td>${segEsc(label)}</td>
               <td><strong>${segEsc(p.variant)}</strong> · ${segEsc(p.label)}</td>
               <td>Elegida por el líder <span class="muted">(no cuenta en el A/B)</span></td>
-              <td>${manual.sent}</td><td>${manual.closed}</td><td>${manual.shows}</td><td>${pct(manual)}</td><td></td><td></td>
+              <td>${manual.sent}</td><td>${manual.closed}</td><td>${manual.shows}</td><td>${pct(manual)}</td>${reach(manual)}<td></td><td></td>
             </tr>`);
           }
         });
-        const own = find(aud, 'PROPIO', 'manual');
+        const own = find(aud, seg, 'PROPIO', 'manual');
         if (own) {
           rows.push(`<tr>
-            <td>${segEsc(audiences[aud])}</td><td><strong>Texto propio</strong></td><td>Escrito por el líder</td>
-            <td>${own.sent}</td><td>${own.closed}</td><td>${own.shows}</td><td>${pct(own)}</td><td></td><td></td>
+            <td>${segEsc(label)}</td><td><strong>Texto propio</strong></td><td>Escrito por el líder</td>
+            <td>${own.sent}</td><td>${own.closed}</td><td>${own.shows}</td><td>${pct(own)}</td>${reach(own)}<td></td><td></td>
           </tr>`);
         }
       });
       $('seg-ab-tbody').innerHTML = rows.join('');
-    } catch (err) { $('seg-ab-tbody').innerHTML = `<tr><td colspan="9" class="muted">${segEsc(err.message)}</td></tr>`; }
+    } catch (err) { $('seg-ab-tbody').innerHTML = `<tr><td colspan="11" class="muted">${segEsc(err.message)}</td></tr>`; }
   }
 
   $('seg-ab-tbody').addEventListener('click', async (e) => {
@@ -2858,47 +2928,68 @@
   async function openToqueDetail(id) {
     try {
       const { toque, envios } = await api(`/api/seguimiento/${id}`);
-      const rows = envios.length ? envios.map((e) => `<tr>
+      const yes = (n) => (n ? `<span class="tag green">Sí${n > 1 ? ` (${n})` : ''}</span>` : '<span class="muted">—</span>');
+      const rows = envios.length ? envios.map((e) => {
+        const state = e.status === 'sent' ? '<span class="tag green">Enviado</span>'
+          : e.status === 'failed' ? `<span class="tag red" title="${segEsc(e.error || '')}">Falló</span>`
+          : '<span class="tag gray">Pendiente</span>';
+        const problem = e.complained_at ? ' <span class="tag red">Marcó spam</span>'
+          : e.bounced_at ? ` <span class="tag red">${e.bounce_type === 'Permanent' ? 'Rebote definitivo' : 'Rebote temporal'}</span>` : '';
+        return `<tr>
           <td>${segEsc(e.full_name)}<div class="muted" style="font-size:12px;">${segEsc(e.email)}</div></td>
           <td>${segEsc(e.occurrence)}</td>
           <td>${e.variant ? segEsc(e.variant) : '<span class="muted">Propio</span>'}</td>
-          <td>${e.status === 'sent' ? '<span class="tag green">Enviado</span>'
-            : e.status === 'failed' ? `<span class="tag red" title="${segEsc(e.error || '')}">Falló</span>`
-            : '<span class="tag gray">Pendiente</span>'}</td>
-        </tr>`).join('')
-        : '<tr><td colspan="4" class="muted">Este toque no ha tenido destinatarios (ningún book en esa etapa dentro de tu alcance).</td></tr>';
+          <td>${state}${problem}</td>
+          <td>${yes(e.delivered_at ? 1 : 0)}</td>
+          <td>${yes(e.open_count)}</td>
+          <td>${yes(e.click_count)}</td>
+        </tr>`;
+      }).join('')
+        : '<tr><td colspan="7" class="muted">Este toque no ha tenido destinatarios (ningún book en ese grupo dentro de tu alcance).</td></tr>';
       openModal(toque.name, `
-        <p class="hint" style="margin-top:0;">${segEsc(toque.audience_label)} · últimos envíos (hasta 500). En "Fecha" verás el B.O.M (o el día del envío); en "Versión", el correo que recibió cada book.</p>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Book</th><th>Fecha</th><th>Versión</th><th>Estado</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+        <p class="hint" style="margin-top:0;">${segEsc(toque.audience_label)} · últimos envíos (hasta 500). "Entregado", "Abrió" y "Clic" los reporta el proveedor de correo; las aperturas son orientativas porque algunos programas de correo las ocultan o las simulan.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Book</th><th>Fecha</th><th>Versión</th><th>Estado</th><th>Entregado</th><th>Abrió</th><th>Clic</th></tr></thead><tbody>${rows}</tbody></table></div>`);
     } catch (err) { alert(err.message); }
   }
 
-  // Crear (t = null) o editar un toque programado. Al editar, el tipo y la audiencia no cambian.
+  // Crear (t = null) o editar un toque programado. Al editar, el grupo no cambia.
   async function openToqueModal(t) {
     let meta;
     try { meta = await api('/api/seguimiento/meta'); }
     catch (err) { return alert(err.message); }
-    const audOf = (k) => meta.audiences.find((a) => a.key === k);
-    const presetsOf = (aud) => meta.presets.filter((p) => p.audience === aud);
-    const abOf = (aud) => presetsOf(aud).filter((p) => p.in_ab);
+    const segOf = (k) => meta.segments.find((s) => s.key === k);
+    const presetsOf = (k) => { const s = segOf(k); return meta.presets.filter((p) => p.audience === s.audience && p.segment === s.segment); };
+    const abOf = (k) => presetsOf(k).filter((p) => p.in_ab);
     const boms = meta.boms.slice();
     if (t && t.bom_date && !t.recurring && !boms.some((b) => b.bom_date === t.bom_date)) {
       boms.push({ bom_date: t.bom_date, label: t.bom_label, books: 0 });
     }
 
-    const audOpts = meta.audiences.map((a) => {
-      if (a.key === 'bom') return `<option value="bom">${segEsc(a.label)}</option>`;
-      return a.event
-        ? `<option value="${a.key}">${segEsc(a.label)} · ${a.count} book(s) para el ${segEsc(a.event.date_label)}</option>`
-        : `<option value="${a.key}" disabled>${segEsc(a.label)} · (no hay evento activo en Eventos)</option>`;
-    }).join('');
+    const segOption = (s) => {
+      if (s.key === 'bom:upcoming') return `<option value="${s.key}">${segEsc(s.label)}</option>`;
+      if (!s.event) return `<option value="${s.key}" disabled>${segEsc(s.label)} · (no hay evento activo en Eventos)</option>`;
+      const n = s.count != null ? ` · ${s.count} book(s) hoy` : '';
+      return `<option value="${s.key}">${segEsc(s.label)}${n}</option>`;
+    };
+    const segOpts = `
+      <optgroup label="Recordatorio del próximo evento">${meta.segments.filter((s) => !s.retarget).map(segOption).join('')}</optgroup>
+      <optgroup label="Retargeting (quienes no llegaron o no han pagado)">${meta.segments.filter((s) => s.retarget).map(segOption).join('')}</optgroup>`;
     const bomOpts = boms.length
       ? boms.map((b) => `<option value="${b.bom_date}">${segEsc(b.label)} · ${b.books} book(s)</option>`).join('')
       : '<option value="">— no hay B.O.M con books pendientes —</option>';
+    const caps = meta.caps || { reminder: { hours: 48, max: 3 }, retarget: { hours: 24, max: 2 } };
 
     openModal(t ? 'Editar toque' : 'Nuevo toque', `
-      <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${audOpts}</select>
+      <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${segOpts}</select>
         <p class="hint" id="tq-aud-hint" style="margin-top:8px;"></p></div>
+
+      <div class="field" id="tq-window-wrap" hidden><label>¿Hasta cuántos días atrás?</label>
+        <select id="tq-window">${meta.window_options.map((d) => `<option value="${d}">Últimos ${d} días${d === 14 ? ' (recomendado)' : ''}</option>`).join('')}</select>
+        <p class="hint" style="margin-top:8px;">Solo entran los books cuyo evento o boleto fue dentro de ese lapso; los más antiguos no reciben nada.</p></div>
+
+      <div class="field"><button class="ghost-btn" id="tq-preview-btn" type="button">Ver destinatarios de hoy</button>
+        <div id="tq-recipients" class="preset-preview" hidden style="margin-top:8px;"></div></div>
+
       <div class="field"><label>¿Cuándo se envía?</label>
         <select id="tq-mode"><option value="once">Una sola vez</option><option value="recurring">Repetir cada semana</option></select></div>
 
@@ -2925,6 +3016,10 @@
         <p class="hint" id="tq-evdate" style="margin-top:8px;"></p>
       </div>
 
+      <div class="field" id="tq-pago-wrap" hidden><label>Datos de pago (opcional)</label>
+        <input type="text" id="tq-ev-pago" maxlength="300" placeholder="Ej. Nequi 300 000 0000 a nombre de SocialHub" aria-label="Datos de pago" />
+        <p class="hint" style="margin-top:8px;">Si lo dejas vacío, esa línea no aparece en el correo. El correo siempre aclara: «si ya lo pagaste, ignora este correo».</p></div>
+
       <div class="field"><label>¿Qué correo envías?</label>
         <select id="tq-content">
           <option value="ab">Prueba A/B: el sistema reparte las versiones al azar (recomendado)</option>
@@ -2933,7 +3028,7 @@
         </select></div>
 
       <div id="tq-ab-wrap">
-        <p class="hint" style="margin-top:0;">Cada persona recibe una de las versiones, repartidas en partes iguales. Así se mide cuál logra más asistencia. Todas dicen que su lugar ya está reservado.</p>
+        <p class="hint" style="margin-top:0;">Cada persona recibe una de las versiones, repartidas en partes iguales. Así se mide cuál funciona mejor. Ninguna da a entender que el correo reserva el lugar.</p>
         <details id="tq-ab-details"><summary class="muted" style="cursor:pointer;margin-bottom:8px;">Ver las versiones</summary><div id="tq-ab-list"></div></details>
       </div>
       <div id="tq-preset-wrap" hidden>
@@ -2946,6 +3041,7 @@
         <p class="hint" id="tq-vars" style="margin-top:0;"></p>
       </div>
 
+      <p class="hint" id="tq-cap-hint"></p>
       <div class="field"><label>Nombre del toque (solo para ti)</label><input type="text" id="tq-name" maxlength="120" placeholder="Ej. Recordatorio B.O.M" /></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
         <button class="primary" id="tq-save" style="flex:1;">${t ? 'Guardar cambios' : 'Guardar toque'}</button>
@@ -2957,65 +3053,75 @@
     let lastDefaultHora = '';
 
     function refresh() {
-      const audience = $('tq-audience').value;
+      const key = $('tq-audience').value;
+      const seg = segOf(key);
+      const audience = seg.audience;
+      const retarget = seg.retarget;
+      const tiedToBom = key === 'bom:upcoming';
+      const withPayment = seg.segment === 'nopago' || seg.segment === 'abonado';
       const recurring = $('tq-mode').value === 'recurring';
       $('tq-once').hidden = recurring;
       $('tq-rec').hidden = !recurring;
-      $('tq-bom-wrap').hidden = audience !== 'bom';
-      $('tq-before-wrap').hidden = audience !== 'bom';
-      const audEv = audOf(audience).event;
-      $('tq-aud-hint').textContent = audience === 'bom'
-        ? 'Solo llega a los books asignados al B.O.M que elijas (por su fecha) y que aún no han hecho show. Los registrados para otros B.O.M no reciben nada.'
-        : audience === 'bit_ticket'
-          ? `Solo books con boleto (Pago o Abonado) conseguido desde el B.I.T anterior y que aún no hacen show al B.I.T${audEv ? ` del ${audEv.date_label}` : ''}. Los boletos más antiguos no entran.`
-          : `Solo books que hicieron show al B.I.T desde el Power Talk anterior y aún no pasan al Power Talk${audEv ? ` del ${audEv.date_label}` : ''}. Los de eventos más antiguos no entran.`;
-      $('tq-rec-hint').textContent = audience === 'bom'
+      $('tq-bom-wrap').hidden = !tiedToBom;
+      $('tq-before-wrap').hidden = !tiedToBom;
+      $('tq-window-wrap').hidden = !retarget;
+      $('tq-pago-wrap').hidden = !withPayment;
+      $('tq-recipients').hidden = true;
+      $('tq-aud-hint').textContent = SEG_HINTS[key] || '';
+      $('tq-rec-hint').textContent = tiedToBom
         ? 'Se enviará por cada B.O.M activo en Eventos que caiga en los días elegidos, solo a los books asignados a ese B.O.M que aún no hayan hecho show. Si un B.O.M no tiene books, no se envía nada.'
-        : 'Cada vez que llegue la hora, se enviará a los books de esa etapa que llegaron desde el evento anterior y siguen sin avanzar. Quien ya avanzó deja de recibirlo.';
-      // En B.O.M los días se limitan a los del B.O.M activo en Eventos; sugerimos todos ellos.
-      const evDays = audience === 'bom' ? (meta.event_days.bom || []) : [];
+        : retarget
+          ? 'Cada vez que llegue la hora se enviará a quienes cumplan el grupo en ese momento. Quien ya avanzó (o se recuperó) deja de recibirlo.'
+          : 'Cada vez que llegue la hora, se enviará a los books de esa etapa que llegaron desde el evento anterior y siguen sin avanzar. Quien ya avanzó deja de recibirlo.';
+      $('tq-cap-hint').textContent = retarget
+        ? `Para no saturar: cada persona recibe como máximo ${caps.retarget.max} correos de retargeting cada ${caps.retarget.hours} h, sumando todos tus toques. Si ya llegó al máximo, se le omite en ese envío.`
+        : `Para no saturar: cada persona recibe como máximo ${caps.reminder.max} recordatorios cada ${caps.reminder.hours} h, sumando todos los toques. Si ya llegó al máximo, se le omite en ese envío.`;
+      // En B.O.M (recordatorio) los días se limitan a los del B.O.M activo en Eventos; sugerimos todos ellos.
+      const evDays = tiedToBom ? (meta.event_days.bom || []) : [];
       $$('#tq-days .day-chip').forEach((b) => {
         const off = evDays.length > 0 && !evDays.includes(parseInt(b.dataset.day, 10));
         b.classList.toggle('off', off);
         if (off) b.classList.remove('on');
       });
-      if (recurring && audience === 'bom' && !getDays().length) setDays(evDays.length ? evDays : [2, 4, 6]);
+      if (recurring && tiedToBom && !getDays().length) setDays(evDays.length ? evDays : [2, 4, 6]);
 
       // Hora y fecha sugeridas del evento (de la sección Eventos).
       const def = meta.event_defaults[audience];
       const hora = $('tq-ev-hora');
       if (def && def.time && (!hora.value || hora.value === lastDefaultHora)) hora.value = def.time;
       lastDefaultHora = (def && def.time) || '';
-      $('tq-evdate').textContent = audience === 'bom'
+      $('tq-evdate').textContent = tiedToBom
         ? 'La fecha del B.O.M sale del B.O.M que elijas arriba.'
-        : (def ? `Fecha del evento (según Eventos): ${def.date_label}.` : 'No hay un evento activo en Eventos para esta etapa; los correos que usan la fecha no se podrán guardar.');
+        : (def ? `Fecha del próximo evento (según Eventos): ${def.date_label}.` : 'No hay un evento activo en Eventos para esta etapa; los correos que usan la fecha no se podrán guardar.');
 
-      // Contenido: A/B solo si hay 2+ versiones activas; "preset" lista las versiones del evento.
-      const abOk = abOf(audience).length >= 2;
+      // Contenido: A/B solo si hay 2+ versiones activas; "preset" lista las versiones del grupo.
+      const abOk = abOf(key).length >= 2;
       const optAb = $('tq-content').querySelector('option[value="ab"]');
       optAb.disabled = !abOk;
       if (!abOk && $('tq-content').value === 'ab') $('tq-content').value = 'preset';
       const mode = $('tq-content').value;
       const sel = $('tq-preset');
       const keep = sel.value;
-      sel.innerHTML = presetsOf(audience).map((p) =>
+      sel.innerHTML = presetsOf(key).map((p) =>
         `<option value="${p.id}">Versión ${segEsc(p.variant)} · ${segEsc(p.label)}</option>`).join('');
       // Si la versión del toque se desactivó después de crearlo, se conserva como opción.
-      if (t && t.preset_id && t.audience === audience && !presetsOf(audience).some((p) => p.id === t.preset_id)) {
+      if (t && t.preset_id && segKey(t) === key && !presetsOf(key).some((p) => p.id === t.preset_id)) {
         sel.insertAdjacentHTML('beforeend', `<option value="${t.preset_id}">${segEsc(t.content_label || 'Versión actual')} (desactivada)</option>`);
       }
       if (keep && [...sel.options].some((o) => o.value === keep)) sel.value = keep;
-      const chosen = presetsOf(audience).find((p) => String(p.id) === sel.value);
+      const chosen = presetsOf(key).find((p) => String(p.id) === sel.value);
       $('tq-preview').textContent = chosen ? `Asunto: ${chosen.subject}\n\n${chosen.body}` : '';
-      $('tq-ab-list').innerHTML = abOf(audience).map((p) =>
+      $('tq-ab-list').innerHTML = abOf(key).map((p) =>
         `<div style="margin-bottom:10px;"><strong>Versión ${segEsc(p.variant)} · ${segEsc(p.label)}</strong>
          <div class="preset-preview">${segEsc(`Asunto: ${p.subject}\n\n${p.body}`)}</div></div>`).join('');
       $('tq-ab-wrap').hidden = mode !== 'ab';
       $('tq-preset-wrap').hidden = mode !== 'preset';
       $('tq-custom-wrap').hidden = mode !== 'custom';
-      $('tq-vars').innerHTML = `Puedes usar: ${audOf(audience).vars.map((v) => `<code>{${v}}</code>`).join(' ')}. El correo incluye un enlace para darse de baja.`;
+      $('tq-vars').innerHTML = `Puedes usar: ${seg.vars.map((v) => `<code>{${v}}</code>`).join(' ')}. El correo incluye un enlace para darse de baja.`;
     }
     $('tq-audience').addEventListener('change', refresh);
+    $('tq-window').addEventListener('change', () => { $('tq-recipients').hidden = true; });
+    $('tq-bom').addEventListener('change', () => { $('tq-recipients').hidden = true; });
     $('tq-mode').addEventListener('change', refresh);
     $('tq-content').addEventListener('change', refresh);
     $('tq-preset').addEventListener('change', refresh);
@@ -3026,15 +3132,17 @@
 
     // Valores iniciales / edición (asignados por JS para no tener que escapar atributos).
     if (t) {
-      $('tq-audience').value = t.audience;
+      $('tq-audience').value = segKey(t);
       $('tq-mode').value = t.recurring ? 'recurring' : 'once';
       $('tq-audience').disabled = true;
       $('tq-mode').disabled = true;
+      $('tq-window').value = String(t.window_days || 14);
       $('tq-name').value = t.name;
       $('tq-content').value = t.content_mode;
       $('tq-ev-hora').value = t.ev_hora || '';
       $('tq-ev-dur').value = t.ev_duracion || '';
       $('tq-ev-lugar').value = t.ev_lugar || '';
+      $('tq-ev-pago').value = t.ev_pago || '';
       $('tq-subject').value = t.content_mode === 'custom' ? t.subject : '';
       $('tq-body').value = t.content_mode === 'custom' ? t.body : '';
       if (t.recurring) {
@@ -3042,37 +3150,65 @@
         $('tq-time').value = t.send_time;
         $('tq-before').value = String(t.days_before || 0);
       } else {
-        if (t.bom_date) $('tq-bom').value = t.bom_date;
+        if (t.bom_date && segKey(t) === 'bom:upcoming') $('tq-bom').value = t.bom_date;
         $('tq-send').value = t.send_at_local;
       }
       refresh();
       if (t.content_mode === 'preset' && t.preset_id) { $('tq-preset').value = String(t.preset_id); refresh(); }
     } else {
+      $('tq-window').value = '14';
       const tomorrow = new Date(Date.now() - 5 * 3600e3 + 24 * 3600e3).toISOString().slice(0, 10);
       $('tq-send').value = `${tomorrow}T09:00`;
+      // Primer grupo disponible (el de B.O.M recordatorio por defecto; si no, el primero con evento activo).
+      const first = [...$('tq-audience').options].find((o) => !o.disabled);
+      if (first) $('tq-audience').value = first.value;
       refresh();
     }
 
     const payload = () => {
-      const audience = $('tq-audience').value;
+      const key = $('tq-audience').value;
+      const seg = segOf(key);
       const content = $('tq-content').value;
       const p = {
-        audience, mode: $('tq-mode').value, name: $('tq-name').value.trim(),
+        audience: seg.audience, segment: seg.segment, mode: $('tq-mode').value, name: $('tq-name').value.trim(),
         content_mode: content,
         ev_hora: $('tq-ev-hora').value, ev_lugar: $('tq-ev-lugar').value.trim(), ev_duracion: $('tq-ev-dur').value.trim(),
       };
+      if (seg.retarget) p.window_days = parseInt($('tq-window').value, 10);
+      if (seg.segment === 'nopago' || seg.segment === 'abonado') p.ev_pago = $('tq-ev-pago').value.trim();
       if (content === 'custom') { p.subject = $('tq-subject').value.trim(); p.body = $('tq-body').value.trim(); }
       if (content === 'preset') p.preset_id = parseInt($('tq-preset').value, 10);
       if (p.mode === 'once') {
         p.send_at_local = $('tq-send').value;
-        if (audience === 'bom') p.bom_date = $('tq-bom').value;
+        if (key === 'bom:upcoming') p.bom_date = $('tq-bom').value;
       } else {
         p.weekdays = getDays();
         p.send_time = $('tq-time').value;
-        if (audience === 'bom') p.days_before = parseInt($('tq-before').value, 10);
+        if (key === 'bom:upcoming') p.days_before = parseInt($('tq-before').value, 10);
       }
       return p;
     };
+
+    $('tq-preview-btn').addEventListener('click', async () => {
+      const key = $('tq-audience').value;
+      const seg = segOf(key);
+      const box = $('tq-recipients');
+      box.hidden = false;
+      box.textContent = 'Buscando…';
+      try {
+        const r = await api('/api/seguimiento/preview', {
+          method: 'POST',
+          body: JSON.stringify({
+            audience: seg.audience, segment: seg.segment,
+            window_days: seg.retarget ? parseInt($('tq-window').value, 10) : undefined,
+            bom_date: key === 'bom:upcoming' ? $('tq-bom').value : undefined,
+          }),
+        });
+        if (!r.total) { box.textContent = 'Hoy no hay ningún book en este grupo dentro de tu alcance. Si el toque es repetitivo, se revisa de nuevo cada vez que llegue la hora.'; return; }
+        const lines = r.recipients.map((x) => `• ${x.name}${x.detail ? ` — ${x.detail}` : ''}`);
+        box.textContent = `${r.total} book(s) recibirían el correo hoy${r.total > r.recipients.length ? ` (se muestran ${r.recipients.length})` : ''}. La lista final se calcula al momento del envío.\n\n${lines.join('\n')}`;
+      } catch (err) { box.textContent = err.message; }
+    });
 
     $('tq-test').addEventListener('click', async () => {
       const p = payload();
@@ -3080,9 +3216,10 @@
         const r = await api('/api/seguimiento/test', {
           method: 'POST',
           body: JSON.stringify({
-            audience: p.audience, content_mode: p.content_mode, preset_id: p.preset_id,
+            audience: p.audience, segment: p.segment, content_mode: p.content_mode, preset_id: p.preset_id,
             subject: p.subject, body: p.body, bom_date: $('tq-bom').value || '',
-            ev_hora: p.ev_hora, ev_lugar: p.ev_lugar, ev_duracion: p.ev_duracion,
+            ev_hora: p.ev_hora, ev_lugar: p.ev_lugar, ev_duracion: p.ev_duracion, ev_pago: p.ev_pago,
+            window_days: p.window_days,
           }),
         });
         alert(`Prueba enviada a ${r.sent_to}${r.count > 1 ? ` (${r.count} correos, uno por versión)` : ''}.`);

@@ -218,6 +218,10 @@ const PRESETS = [
       '{lider}',
     ].join('\n'),
   },
-].map((p) => ({ in_ab: 1, ...p, label: LABELS[p.variant] }));
+]
+  .concat(require('./seguimiento_presets_retarget').RETARGET_PRESETS)
+  // segment: 'upcoming' = recordatorio del próximo evento; el resto es retargeting.
+  // La etiqueta sale de la última letra de la versión (A/B/C/R).
+  .map((p) => ({ in_ab: 1, segment: 'upcoming', ...p, label: LABELS[p.variant.slice(-1)] }));
 
 module.exports = { PRESETS, LABELS };
