@@ -10,7 +10,7 @@
 // Reglas de redacción: el lugar de la persona YA está reservado (el correo no lo
 // reserva ni pide confirmar), una sola acción (agendar y llegar), sin ofrecer
 // reprogramar, sin promesas de ingresos. Variables: {nombre} {nombre_completo}
-// {lider} {hora} {lugar} {duracion} y la fecha del evento ({fecha_bom} / {fecha_bit} / {fecha_pt}).
+// {hora} {lugar} {duracion} y la fecha del evento ({fecha_bom} / {fecha_bit} / {fecha_pt}).
 //
 // Se siembran en la tabla seguimiento_presets solo si no existen (por audiencia +
 // versión): editar este archivo NO pisa lo que ya esté en la base de datos.
@@ -36,7 +36,6 @@ const PRESETS = [
       '{fecha_bom} · {hora} · {lugar}',
       '',
       'Agéndalo ahora.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -55,7 +54,6 @@ const PRESETS = [
       'No necesitas saber nada antes; aquí te lo explicamos.',
       '',
       'Agéndalo ahora.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -71,7 +69,6 @@ const PRESETS = [
       'Tu lugar está reservado y el equipo va a estar ahí para ti. Es el paso que convierte tu interés en información real para decidir.',
       '',
       'Agéndalo ahora y llega puntual.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -85,7 +82,6 @@ const PRESETS = [
       'Dónde: {lugar}',
       '',
       'Nos vemos hoy.',
-      '{lider}',
     ].join('\n'),
   },
 
@@ -103,7 +99,6 @@ const PRESETS = [
       '{fecha_bit} · {hora} · {lugar}',
       '',
       'Agéndalo ahora.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -121,7 +116,6 @@ const PRESETS = [
       'Llega unos minutos antes para ubicarte con calma.',
       '',
       'Agéndalo ahora.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -137,7 +131,6 @@ const PRESETS = [
       'Tu lugar ya está reservado y ese día el equipo te espera.',
       '',
       'Agéndalo ahora y llega puntual.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -151,7 +144,6 @@ const PRESETS = [
       'Dónde: {lugar}',
       '',
       'Nos vemos hoy.',
-      '{lider}',
     ].join('\n'),
   },
 
@@ -169,7 +161,6 @@ const PRESETS = [
       '{fecha_pt} · {hora} · {lugar}',
       '',
       'Agéndalo ahora.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -185,7 +176,6 @@ const PRESETS = [
       '• Cuánto dura: {duracion}',
       '',
       'Agéndalo ahora.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -201,7 +191,6 @@ const PRESETS = [
       'Dónde: {lugar}',
       '',
       'Agéndalo ahora y llega puntual.',
-      '{lider}',
     ].join('\n'),
   },
   {
@@ -215,7 +204,6 @@ const PRESETS = [
       'Dónde: {lugar}',
       '',
       'Nos vemos hoy.',
-      '{lider}',
     ].join('\n'),
   },
 ]

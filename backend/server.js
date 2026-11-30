@@ -73,14 +73,17 @@ app.get('/g/:token', (req, res) => {
   const db = require('./db');
   const guest = db.prepare(`SELECT g.full_name, g.current_stage FROM guests g WHERE g.qr_token = ?`).get(req.params.token);
   if (!guest) return res.status(404).send('QR inválido');
-  res.send(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>SocialHub Medellín</title>
+  // La marca es la del sistema de quien invitó al book.
+  const brandName = require('./utils/brand').brandOfGuestToken(req.params.token).name;
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  res.send(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(brandName)}</title>
     <style>body{margin:0;background:#0B1B2B;color:#F5EFE2;font-family:Georgia,serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;}
     .card{border:1px solid #C9A24A;border-radius:14px;padding:40px;max-width:420px;}
     h1{font-weight:400;font-size:30px;margin:0 0 14px;}
     .label{font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;}</style>
     </head><body><div class="card">
-    <div class="label">SocialHub Medellín</div>
-    <h1>${guest.full_name}</h1>
+    <div class="label">${esc(brandName)}</div>
+    <h1>${esc(guest.full_name)}</h1>
     <p style="color:#8FA3B8;">Acceso confirmado</p></div></body></html>`);
 });
 
@@ -136,5 +139,5 @@ catch (e) { console.error('[seguimiento] no pudo iniciar el scheduler:', e.messa
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {
-  console.log(`✦ SocialHub Medellín API corriendo en http://localhost:${PORT}`);
+  console.log(`✦ Metanoia API corriendo en http://localhost:${PORT}`);
 });

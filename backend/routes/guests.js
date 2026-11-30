@@ -7,6 +7,7 @@ const { refreshUserBlock, isContactorUsable, CONTACTOR_ROLES } = require('../uti
 const { STAGES, MESA_OWNER_ROLES } = require('../utils/stages');
 const { generateQrDataUrl, generateQrBuffer } = require('../utils/qrcode');
 const { sendQrEmail } = require('../utils/email');
+const { brandOfSystem } = require('../utils/brand');
 const { checkEmail } = require('../utils/email_check');
 const colors = require('../utils/colors');
 const { nextDistributorCode } = require('../utils/usercode');
@@ -156,7 +157,7 @@ router.post('/register', registerLimiter, async (req, res) => {
   if (knownBounce) console.warn(`[register/email] no se envía QR a ${email}: rebotó antes`);
   if (qrBuffer && !knownBounce) {
     setImmediate(() => {
-      sendQrEmail({ to: email, guestName: full_name, qrBuffer })
+      sendQrEmail({ to: email, guestName: full_name, qrBuffer, brand: brandOfSystem(contactor.system_id).name })
         .then((result) => {
           if (result.skipped) console.warn('[register/email] SMTP no configurado');
           else console.log(`[register/email] enviado a ${email}: ${result.messageId}`);

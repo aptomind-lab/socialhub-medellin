@@ -5,6 +5,7 @@ const db = require('../db');
 const { signToken, requireAuth } = require('../middleware/auth');
 const { ROLE_LABELS } = require('../utils/stages');
 const { sendPasswordResetEmail, verifySmtp } = require('../utils/email');
+const { brandOfSystem } = require('../utils/brand');
 
 const router = express.Router();
 
@@ -110,7 +111,7 @@ router.post('/forgot-password', async (req, res) => {
   const { distributor_code } = req.body || {};
   if (!distributor_code) return res.status(400).json({ error: 'ID requerido' });
   const code = String(distributor_code).toUpperCase().trim();
-  const user = db.prepare('SELECT id, full_name, email FROM users WHERE distributor_code = ?').get(code);
+  const user = db.prepare('SELECT id, full_name, email, system_id FROM users WHERE distributor_code = ?').get(code);
 
   if (user && user.email) {
     const token = crypto.randomBytes(24).toString('hex');
@@ -121,7 +122,7 @@ router.post('/forgot-password', async (req, res) => {
     const baseUrl = process.env.PUBLIC_BASE_URL || 'http://localhost:4000';
     const resetUrl = `${baseUrl}/dashboard/index.html#reset=${token}`;
     try {
-      await sendPasswordResetEmail({ to: user.email, resetUrl, name: user.full_name });
+      await sendPasswordResetEmail({ to: user.email, resetUrl, name: user.full_name, brand: brandOfSystem(user.system_id).name });
     } catch (e) { console.error('[forgot-password]', e.message); }
   }
   res.json({ ok: true, message: 'Si el ID está registrado, recibirás un correo con instrucciones.' });

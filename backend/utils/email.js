@@ -11,7 +11,9 @@ function getClient() {
   return client;
 }
 
-const FROM_ADDRESS = 'SHM <noreply@contacto.trabajaparavivir.com>';
+const { PLATFORM_NAME, FROM_EMAIL } = require('./brand');
+// Remitente por defecto (plataforma). Cada correo puede pasar su propio `from` con el nombre del sistema.
+const FROM_ADDRESS = `${PLATFORM_NAME} <${FROM_EMAIL}>`;
 
 // Diagnóstico: confirma que la API key está presente y el SDK puede instanciarse.
 // (Se mantiene el nombre verifySmtp por compatibilidad con routes/auth.js.)
@@ -30,8 +32,14 @@ async function verifySmtp() {
   }
 }
 
+// Remitente con el nombre visible del sistema (mismo dominio verificado).
+function fromFor(brandName) {
+  const n = require('./brand').cleanName(brandName) || PLATFORM_NAME;
+  return `${n} <${FROM_EMAIL}>`;
+}
+
 // ─────── Helper genérico ───────
-async function sendViaResend({ to, subject, html, text, attachments }) {
+async function sendViaResend({ to, subject, html, text, attachments, from }) {
   const r = getClient();
   if (!r) {
     console.warn(`[email] RESEND_API_KEY no configurada — omitiendo envío a ${to}`);
@@ -40,7 +48,7 @@ async function sendViaResend({ to, subject, html, text, attachments }) {
   if (!html) {
     console.error(`[email] HTML vacío para ${to} (${subject}) — esto causaría email sin diseño`);
   }
-  const payload = { from: FROM_ADDRESS, to, subject, html };
+  const payload = { from: from || FROM_ADDRESS, to, subject, html };
   if (text) payload.text = text;
   if (attachments && attachments.length) payload.attachments = attachments;
   console.log(`[email] enviando "${subject}" a ${to} — html=${html?.length || 0}B, attachments=${attachments?.length || 0}`);
@@ -57,16 +65,16 @@ async function sendViaResend({ to, subject, html, text, attachments }) {
 
 // ─────── Templates HTML ───────
 
-function buildQrEmailHtml({ guestName }) {
+function buildQrEmailHtml({ guestName, brand = PLATFORM_NAME }) {
   return `<!DOCTYPE html>
 <html lang="es">
-<head><meta charset="UTF-8"><title>SHM — Tu acceso</title></head>
+<head><meta charset="UTF-8"><title>${brand} — Tu acceso</title></head>
 <body style="margin:0;padding:0;background:#0B1B2B;font-family:Georgia,'Cormorant Garamond',serif;color:#F5EFE2;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#0B1B2B;padding:40px 0;">
     <tr><td align="center">
       <table width="560" cellpadding="0" cellspacing="0" style="background:#0F2236;border:1px solid #C9A24A;border-radius:14px;overflow:hidden;">
         <tr><td style="padding:36px 40px 8px 40px;text-align:center;">
-          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">SHM</div>
+          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">${brand}</div>
           <h1 style="margin:14px 0 0 0;font-family:Georgia,serif;font-weight:400;font-size:32px;color:#F5EFE2;">Tu acceso está listo</h1>
         </td></tr>
         <tr><td style="padding:8px 40px 0 40px;text-align:center;">
@@ -102,15 +110,15 @@ function buildQrEmailHtml({ guestName }) {
 </body></html>`;
 }
 
-function buildWelcomeEmailHtml({ distributorCode, password, roleLabel, rank, loginUrl }) {
+function buildWelcomeEmailHtml({ distributorCode, password, roleLabel, rank, loginUrl, brand = PLATFORM_NAME }) {
   return `<!DOCTYPE html>
-<html lang="es"><head><meta charset="UTF-8"><title>SHM — Acceso a la plataforma</title></head>
+<html lang="es"><head><meta charset="UTF-8"><title>${brand} — Acceso a la plataforma</title></head>
 <body style="margin:0;padding:0;background:#0B1B2B;font-family:Georgia,'Cormorant Garamond',serif;color:#F5EFE2;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#0B1B2B;padding:40px 0;">
     <tr><td align="center">
       <table width="560" cellpadding="0" cellspacing="0" style="background:#0F2236;border:1px solid #C9A24A;border-radius:14px;overflow:hidden;">
         <tr><td style="padding:36px 40px 8px 40px;text-align:center;">
-          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">SHM</div>
+          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">${brand}</div>
           <h1 style="margin:14px 0 0 0;font-family:Georgia,serif;font-weight:400;font-size:30px;color:#F5EFE2;">Bienvenido a la plataforma</h1>
         </td></tr>
         <tr><td style="padding:8px 40px 0 40px;text-align:center;">
@@ -145,15 +153,15 @@ function buildWelcomeEmailHtml({ distributorCode, password, roleLabel, rank, log
 </body></html>`;
 }
 
-function buildResetLinkEmailHtml({ resetUrl, name }) {
+function buildResetLinkEmailHtml({ resetUrl, name, brand = PLATFORM_NAME }) {
   return `<!DOCTYPE html>
-<html lang="es"><head><meta charset="UTF-8"><title>SHM — Recupera tu contraseña</title></head>
+<html lang="es"><head><meta charset="UTF-8"><title>${brand} — Recupera tu contraseña</title></head>
 <body style="margin:0;padding:0;background:#0B1B2B;font-family:Georgia,serif;color:#F5EFE2;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#0B1B2B;padding:40px 0;">
     <tr><td align="center">
       <table width="540" cellpadding="0" cellspacing="0" style="background:#0F2236;border:1px solid #C9A24A;border-radius:14px;">
         <tr><td style="padding:36px 40px;text-align:center;">
-          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">SHM</div>
+          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">${brand}</div>
           <h1 style="margin:14px 0 16px;font-weight:400;font-size:28px;color:#F5EFE2;">Recupera tu contraseña</h1>
           <p style="font-family:Arial,sans-serif;font-size:14px;color:#D6CDB7;line-height:1.6;margin:0 0 20px;">
             ${name ? `Hola ${name},<br/>` : ''}Recibimos una solicitud para restablecer tu contraseña. Toca el botón de abajo (válido 24h).
@@ -169,15 +177,15 @@ function buildResetLinkEmailHtml({ resetUrl, name }) {
 </body></html>`;
 }
 
-function buildAdminResetEmailHtml({ name, distributorCode, password, loginUrl }) {
+function buildAdminResetEmailHtml({ name, distributorCode, password, loginUrl, brand = PLATFORM_NAME }) {
   return `<!DOCTYPE html>
-<html lang="es"><head><meta charset="UTF-8"><title>SHM — Contraseña restablecida</title></head>
+<html lang="es"><head><meta charset="UTF-8"><title>${brand} — Contraseña restablecida</title></head>
 <body style="margin:0;padding:0;background:#0B1B2B;font-family:Georgia,serif;color:#F5EFE2;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#0B1B2B;padding:40px 0;">
     <tr><td align="center">
       <table width="540" cellpadding="0" cellspacing="0" style="background:#0F2236;border:1px solid #C9A24A;border-radius:14px;">
         <tr><td style="padding:36px 40px;text-align:center;">
-          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">SHM</div>
+          <div style="font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">${brand}</div>
           <h1 style="margin:14px 0 16px;font-weight:400;font-size:28px;color:#F5EFE2;">Tu contraseña fue restablecida</h1>
           <p style="font-family:Arial,sans-serif;font-size:14px;color:#D6CDB7;line-height:1.6;margin:0 0 16px;">
             ${name ? `Hola ${name},<br/>` : ''}Un administrador restableció tu contraseña. Ingresa con esta contraseña temporal — se te pedirá cambiarla en tu siguiente login.
@@ -202,16 +210,17 @@ function buildAdminResetEmailHtml({ name, distributorCode, password, loginUrl })
 
 // ─────── Funciones públicas (signatures idénticas) ───────
 
-async function sendQrEmail({ to, guestName, qrBuffer }) {
+async function sendQrEmail({ to, guestName, qrBuffer, brand = PLATFORM_NAME }) {
   // Gmail bloquea data: URIs en <img>. Enviamos el QR como adjunto PNG y mencionamos
   // el archivo en el HTML para que el invitado sepa abrirlo.
   const qrBase64 = Buffer.isBuffer(qrBuffer) ? qrBuffer.toString('base64') : qrBuffer;
-  const html = buildQrEmailHtml({ guestName });
+  const html = buildQrEmailHtml({ guestName, brand });
   return sendViaResend({
     to,
-    subject: 'SHM — Tu QR de acceso',
+    from: fromFor(brand),
+    subject: `${brand} — Tu QR de acceso`,
     html,
-    text: `${guestName}, te damos la bienvenida a SHM.\n\nTu código QR de acceso está adjunto a este correo (archivo: tu-qr-acceso.png). Ábrelo, guárdalo en tu celular y preséntalo en la entrada de cada evento.\n\nConserva este correo — tu QR es personal e intransferible.`,
+    text: `${guestName}, te damos la bienvenida a ${brand}.\n\nTu código QR de acceso está adjunto a este correo (archivo: tu-qr-acceso.png). Ábrelo, guárdalo en tu celular y preséntalo en la entrada de cada evento.\n\nConserva este correo — tu QR es personal e intransferible.`,
     attachments: [{
       filename: 'tu-qr-acceso.png',
       content: qrBase64,
@@ -221,31 +230,34 @@ async function sendQrEmail({ to, guestName, qrBuffer }) {
 
 // loginUrl viene del caller (routes/users.js) ya armado con el token de
 // auto-login de un solo uso — este módulo no toca la DB, solo formatea/envía.
-async function sendWelcomeEmail({ to, distributorCode, password, roleLabel, rank, loginUrl }) {
+async function sendWelcomeEmail({ to, distributorCode, password, roleLabel, rank, loginUrl, brand = PLATFORM_NAME }) {
   const result = await sendViaResend({
     to,
-    subject: 'SHM — Tu acceso a la plataforma',
-    html: buildWelcomeEmailHtml({ distributorCode, password, roleLabel, rank, loginUrl }),
+    from: fromFor(brand),
+    subject: `${brand} — Tu acceso a la plataforma`,
+    html: buildWelcomeEmailHtml({ distributorCode, password, roleLabel, rank, loginUrl, brand }),
   });
   return { ...result, login_url: loginUrl };
 }
 
-async function sendPasswordResetEmail({ to, resetUrl, name }) {
+async function sendPasswordResetEmail({ to, resetUrl, name, brand = PLATFORM_NAME }) {
   return sendViaResend({
     to,
-    subject: 'SHM — Recupera tu contraseña',
-    html: buildResetLinkEmailHtml({ resetUrl, name }),
+    from: fromFor(brand),
+    subject: `${brand} — Recupera tu contraseña`,
+    html: buildResetLinkEmailHtml({ resetUrl, name, brand }),
   });
 }
 
-async function sendAdminResetEmail({ to, name, distributorCode, password }) {
+async function sendAdminResetEmail({ to, name, distributorCode, password, brand = PLATFORM_NAME }) {
   const loginUrl = process.env.PUBLIC_BASE_URL
     ? `${process.env.PUBLIC_BASE_URL}/dashboard/`
     : 'http://localhost:4000/dashboard/';
   const result = await sendViaResend({
     to,
-    subject: 'SHM — Contraseña restablecida',
-    html: buildAdminResetEmailHtml({ name, distributorCode, password, loginUrl }),
+    from: fromFor(brand),
+    subject: `${brand} — Contraseña restablecida`,
+    html: buildAdminResetEmailHtml({ name, distributorCode, password, loginUrl, brand }),
   });
   return { ...result, login_url: loginUrl };
 }

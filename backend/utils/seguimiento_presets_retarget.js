@@ -10,7 +10,7 @@
 //   PA/PB/PC → boleto sin pagar
 //   SA/SB/SC → abonaron y falta el saldo
 //
-// Variables: {nombre} {nombre_completo} {lider} {hora} {lugar} {duracion}, la fecha del
+// Variables: {nombre} {nombre_completo} {hora} {lugar} {duracion}, la fecha del
 // PRÓXIMO evento ({fecha_bom} / {fecha_bit} / {fecha_pt}) y {fecha_perdida} (el evento al que
 // faltó). En boleto sin pagar / abonado: {datos_pago} (los escribe el líder al crear el toque)
 // y {abono} (el abono registrado). Una línea cuya variable quede vacía se omite sola.
@@ -27,7 +27,6 @@ const RETARGET_PRESETS = [
       'La información sigue esperándote. En el B.O.M ves, paso a paso, cómo funciona todo y sales sabiendo con claridad si esto es para ti, con tus preguntas respondidas por personas que ya lo hacen.', '',
       '{fecha_bom} · {hora} · {lugar}', '',
       'Tu acceso (el QR que recibiste al registrarte) sigue activo. Agéndalo y llega.',
-      '{lider}',
     ),
   },
   {
@@ -42,7 +41,6 @@ const RETARGET_PRESETS = [
       '• Qué llevar: solo tú y tus preguntas', '',
       'No tienes que hacer nada más: tu QR de registro sigue activo, solo llega.', '',
       'Agéndalo ahora.',
-      '{lider}',
     ),
   },
   {
@@ -53,7 +51,6 @@ const RETARGET_PRESETS = [
       'Cuando te registraste fue porque querías saber más. Esa razón sigue ahí, y no conviene dejar que se enfríe.', '',
       'Tu siguiente oportunidad es el {fecha_bom} a las {hora} en {lugar}. Tu acceso (el QR de registro) sigue activo.', '',
       'Agéndalo ahora y llega puntual.',
-      '{lider}',
     ),
   },
 
@@ -67,7 +64,6 @@ const RETARGET_PRESETS = [
       'El B.I.T es donde todo lo que viste en el B.O.M se conecta en un plan que puedes seguir.', '',
       'Próximo B.I.T: {fecha_bit} · {hora} · {lugar}', '',
       'Si tienes dudas sobre cómo usar tu boleto, habla con tu líder. Agéndalo y llega.',
-      '{lider}',
     ),
   },
   {
@@ -81,7 +77,6 @@ const RETARGET_PRESETS = [
       '• Cuánto dura: {duracion}', '',
       'Llega unos minutos antes para ubicarte con calma. Si tienes dudas sobre tu boleto, habla con tu líder.', '',
       'Agéndalo ahora.',
-      '{lider}',
     ),
   },
   {
@@ -92,7 +87,6 @@ const RETARGET_PRESETS = [
       'Separaste tu boleto porque quieres resultados distintos, y esa decisión sigue en pie. El B.I.T es el momento en que se vuelve acción.', '',
       'Tu siguiente oportunidad es el {fecha_bit} a las {hora} en {lugar}. Si tienes dudas sobre tu boleto, habla con tu líder.', '',
       'Agéndalo ahora y llega puntual.',
-      '{lider}',
     ),
   },
 
@@ -105,7 +99,6 @@ const RETARGET_PRESETS = [
       'El {fecha_perdida} no pudiste llegar al Power Talk. Lo que viste en el B.I.T necesita aterrizar en tu caso, y ahí es donde se hace: sales con tus siguientes pasos definidos.', '',
       '{fecha_pt} · {hora} · {lugar}', '',
       'Tu acceso sigue activo. Agéndalo y llega.',
-      '{lider}',
     ),
   },
   {
@@ -119,7 +112,6 @@ const RETARGET_PRESETS = [
       '• Cuánto dura: {duracion}', '',
       'Tu acceso sigue activo: solo llega.', '',
       'Agéndalo ahora.',
-      '{lider}',
     ),
   },
   {
@@ -130,7 +122,6 @@ const RETARGET_PRESETS = [
       'Después de un buen evento hay energía y claridad; con los días se enfría.', '',
       'El Power Talk del {fecha_pt} a las {hora} en {lugar} es el momento de usarla. Tu acceso sigue activo.', '',
       'Agéndalo ahora y llega puntual.',
-      '{lider}',
     ),
   },
 
@@ -145,7 +136,6 @@ const RETARGET_PRESETS = [
       'B.I.T: {fecha_bit} · {hora} · {lugar}', '',
       '{datos_pago}', '',
       'Si ya lo pagaste, ignora este correo.',
-      '{lider}',
     ),
   },
   {
@@ -159,7 +149,6 @@ const RETARGET_PRESETS = [
       '• Cuánto dura: {duracion}', '',
       '{datos_pago}', '',
       'Si ya lo pagaste, ignora este correo.',
-      '{lider}',
     ),
   },
   {
@@ -171,7 +160,6 @@ const RETARGET_PRESETS = [
       'Para asistir, el boleto debe estar pago. No lo dejes para el último momento.', '',
       '{datos_pago}', '',
       'Si ya lo pagaste, ignora este correo.',
-      '{lider}',
     ),
   },
 
@@ -187,7 +175,6 @@ const RETARGET_PRESETS = [
       'B.I.T: {fecha_bit} · {hora} · {lugar}', '',
       '{datos_pago}', '',
       'Si ya lo completaste, ignora este correo.',
-      '{lider}',
     ),
   },
   {
@@ -202,7 +189,6 @@ const RETARGET_PRESETS = [
       '• Cuánto dura: {duracion}', '',
       '{datos_pago}', '',
       'Si ya lo completaste, ignora este correo.',
-      '{lider}',
     ),
   },
   {
@@ -215,7 +201,6 @@ const RETARGET_PRESETS = [
       'El B.I.T es el {fecha_bit} a las {hora} en {lugar}. Para asistir, el boleto debe estar completo.', '',
       '{datos_pago}', '',
       'Si ya lo completaste, ignora este correo.',
-      '{lider}',
     ),
   },
 ];

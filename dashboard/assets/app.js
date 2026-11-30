@@ -1444,7 +1444,7 @@
     const rowHtml = data.rows.map((r) => {
       if (data.kind === 'systems' || data.kind === 'modules') {
         const deleteCell = data.kind === 'systems' && me.role === 'lider_supremo'
-          ? `<td><button class="ghost-btn" data-action="delete-system" data-id="${r.id}" data-name="${r.label.replace(/"/g,'&quot;')}" style="color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button></td>`
+          ? `<td><button class="ghost-btn" data-action="edit-system" data-id="${r.id}">País</button> <button class="ghost-btn" data-action="delete-system" data-id="${r.id}" data-name="${r.label.replace(/"/g,'&quot;')}" style="color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button></td>`
           : (data.kind === 'systems' ? '<td></td>' : '');
         return `<tr>
           <td><strong>${r.label}</strong><div class="muted" style="font-size:11px;">${r.sublabel}</div></td>
@@ -2567,6 +2567,32 @@
 
   document.addEventListener('click', async (e) => {
     if (!e.target) return;
+    // País del sistema (hora y moneda). El nombre en correos y QR es el nombre del sistema.
+    if (e.target.dataset && e.target.dataset.action === 'edit-system') {
+      try {
+        const id = parseInt(e.target.dataset.id, 10);
+        const r = await api('/api/systems');
+        const sys = (r.systems || []).find((x) => x.id === id);
+        if (!sys) return alert('Sistema no encontrado');
+        const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const countryOpts = (r.countries || []).map((c) =>
+          `<option value="${c.code}" ${c.code === sys.country ? 'selected' : ''}>${esc(c.label)} · ${esc(c.currency)}</option>`).join('');
+        openModal(`País · ${sys.nombre}`, `
+          <p class="hint" style="margin-top:0;">Los correos y el QR de este sistema salen con su nombre («${esc(sys.nombre)}»); la plataforma en general se llama ${esc(r.platform_name)}.</p>
+          <div class="field"><label>País</label>
+            <select id="sys-country">${countryOpts}</select>
+            <p class="hint" style="margin-top:8px;">Define la hora en que se envían los toques programados por sus líderes y la moneda de los abonos. Los toques ya creados conservan su hora.</p></div>
+          <button class="primary" id="sys-save" style="width:100%;">Guardar</button>`);
+        $('sys-save').addEventListener('click', async () => {
+          try {
+            await api(`/api/systems/${id}`, { method: 'PATCH', body: JSON.stringify({ country: $('sys-country').value }) });
+            closeModal();
+            loadTeam();
+          } catch (err) { alert(err.message); }
+        });
+      } catch (err) { alert(err.message); }
+      return;
+    }
     // Eliminar sistema desde Mi equipo
     if (e.target.dataset && e.target.dataset.action === 'delete-system') {
       const id = e.target.dataset.id;
@@ -2978,6 +3004,8 @@
       ? boms.map((b) => `<option value="${b.bom_date}">${segEsc(b.label)} · ${b.books} book(s)</option>`).join('')
       : '<option value="">— no hay B.O.M con books pendientes —</option>';
     const caps = meta.caps || { reminder: { hours: 48, max: 3 }, retarget: { hours: 24, max: 2 } };
+    // Hora según el país del sistema de quien crea el toque (un toque ya creado conserva su hora).
+    const tzLabel = meta.brand ? `hora de ${meta.brand.country_label}` : 'hora Colombia';
 
     openModal(t ? 'Editar toque' : 'Nuevo toque', `
       <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${segOpts}</select>
@@ -2995,13 +3023,13 @@
 
       <div id="tq-once">
         <div class="field" id="tq-bom-wrap"><label>B.O.M al que va dirigido</label><select id="tq-bom">${bomOpts}</select></div>
-        <div class="field"><label>Fecha y hora de envío (hora Colombia)</label><input type="datetime-local" id="tq-send" /></div>
+        <div class="field"><label>Fecha y hora de envío (<span class="tq-tz-label">hora Colombia</span>)</label><input type="datetime-local" id="tq-send" /></div>
       </div>
 
       <div id="tq-rec" hidden>
         <div class="field"><label>Días de envío</label>
           <div class="day-picker" id="tq-days">${SEG_ORDER.map((d) => `<button type="button" class="day-chip" data-day="${d}">${SEG_DAYS[d]}</button>`).join('')}</div></div>
-        <div class="field"><label>Hora de envío (hora Colombia)</label><input type="time" id="tq-time" value="09:00" /></div>
+        <div class="field"><label>Hora de envío (<span class="tq-tz-label">hora Colombia</span>)</label><input type="time" id="tq-time" value="09:00" /></div>
         <div class="field" id="tq-before-wrap"><label>Cuándo, respecto al B.O.M</label>
           <select id="tq-before"><option value="0">El mismo día del B.O.M</option><option value="1">1 día antes</option><option value="2">2 días antes</option><option value="3">3 días antes</option></select></div>
         <p class="hint" id="tq-rec-hint" style="margin-top:0;"></p>
@@ -3017,7 +3045,7 @@
       </div>
 
       <div class="field" id="tq-pago-wrap" hidden><label>Datos de pago (opcional)</label>
-        <input type="text" id="tq-ev-pago" maxlength="300" placeholder="Ej. Nequi 300 000 0000 a nombre de SocialHub" aria-label="Datos de pago" />
+        <input type="text" id="tq-ev-pago" maxlength="300" placeholder="Ej. Nequi 300 000 0000 a nombre de tu sistema" aria-label="Datos de pago" />
         <p class="hint" style="margin-top:8px;">Si lo dejas vacío, esa línea no aparece en el correo. El correo siempre aclara: «si ya lo pagaste, ignora este correo».</p></div>
 
       <div class="field"><label>¿Qué correo envías?</label>
@@ -3048,6 +3076,7 @@
         <button class="ghost-btn" id="tq-test" type="button">Enviarme una prueba</button>
       </div>`);
 
+    $$('.tq-tz-label').forEach((el) => { el.textContent = tzLabel; });
     const setDays = (arr) => $$('#tq-days .day-chip').forEach((b) => b.classList.toggle('on', arr.includes(parseInt(b.dataset.day, 10))));
     const getDays = () => $$('#tq-days .day-chip.on').map((b) => parseInt(b.dataset.day, 10));
     let lastDefaultHora = '';

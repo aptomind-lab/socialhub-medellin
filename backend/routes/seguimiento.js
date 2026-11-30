@@ -15,6 +15,8 @@ const db = require('../db');
 const { requireAuth, requireRole, scopeUsersClause } = require('../middleware/auth');
 const { sendViaResend } = require('../utils/email');
 const { localDate } = require('../utils/tz');
+const B = require('../utils/brand');
+const tzOf = (user) => B.brandOfSystem(user && user.system_id).tz; // huso del país del sistema
 const S = require('../utils/seguimiento');
 const W = require('../utils/seguimiento_webhook');
 
@@ -46,9 +48,9 @@ router.post('/webhook', (req, res) => {
 // ───────────── PÚBLICO: baja de recordatorios ─────────────
 // GET solo muestra una confirmación; la baja se hace por POST para que los
 // escáneres de enlaces de los correos no den de baja a nadie sin querer.
-function bajaPage(res, title, msg, form) {
+function bajaPage(res, title, msg, form, brandName = B.PLATFORM_NAME) {
   res.type('html').send(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>SHM</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${brandName}</title>
 <style>body{margin:0;background:#0B1B2B;color:#F5EFE2;font-family:-apple-system,Helvetica,Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:24px}
 .c{border:1px solid #C9A24A;border-radius:14px;padding:36px;max-width:420px}h1{font-size:22px;margin:0 0 12px}p{color:#8FA3B8;line-height:1.6}
 button{margin-top:8px;padding:12px 22px;border:0;border-radius:8px;background:#C9A24A;color:#0B1B2B;font-weight:600;font-size:14px;cursor:pointer}</style>
@@ -57,15 +59,17 @@ button{margin-top:8px;padding:12px 22px;border:0;border-radius:8px;background:#C
 router.get('/baja/:token', (req, res) => {
   const g = db.prepare('SELECT 1 FROM guests WHERE qr_token = ?').get(req.params.token);
   if (!g) return bajaPage(res.status(404), 'Enlace inválido', 'Este enlace no es válido o ya expiró.');
+  const brand = B.brandOfGuestToken(req.params.token).name;
   bajaPage(res, 'Dejar de recibir recordatorios',
-    'Confirma que no quieres recibir más recordatorios de SHM por correo.',
-    `<form method="POST"><button type="submit">Sí, darme de baja</button></form>`);
+    `Confirma que no quieres recibir más recordatorios de ${brand} por correo.`,
+    `<form method="POST"><button type="submit">Sí, darme de baja</button></form>`, brand);
 });
 router.post('/baja/:token', express.urlencoded({ extended: false }), (req, res) => {
   const g = db.prepare('SELECT email FROM guests WHERE qr_token = ?').get(req.params.token);
   if (!g) return bajaPage(res.status(404), 'Enlace inválido', 'Este enlace no es válido o ya expiró.');
   W.suppress(g.email, 'baja');
-  bajaPage(res, 'Listo', 'No recibirás más recordatorios de SHM por correo.');
+  const brand = B.brandOfGuestToken(req.params.token).name;
+  bajaPage(res, 'Listo', `No recibirás más recordatorios de ${brand} por correo.`, '', brand);
 });
 
 // ───────────── Helpers ─────────────
@@ -88,6 +92,7 @@ function contentLabel(t) {
   return null;
 }
 function shape(t) {
+  const tz = t.tz_offset ?? -5;
   const seg = S.getSegment(t.audience, t.segment) || S.SEGMENTS['bom:upcoming'];
   return {
     id: t.id, name: t.name,
@@ -98,12 +103,12 @@ function shape(t) {
     send_time: t.send_time, days_before: t.days_before,
     window_days: t.window_days,
     bom_date: t.bom_date, bom_label: t.bom_date ? S.formatBomDate(t.bom_date) : null,
-    send_at_local: S.utcToColombiaLocal(t.send_at), // única: hora fija · repetitivo: próximo envío
+    send_at_local: S.utcToColombiaLocal(t.send_at, tz), // única: hora fija · repetitivo: próximo envío
     content_mode: t.content_mode, preset_id: t.preset_id, content_label: contentLabel(t),
     ev_hora: t.ev_hora || '', ev_lugar: t.ev_lugar || '', ev_duracion: t.ev_duracion || '', ev_pago: t.ev_pago || '',
     subject: t.subject, body: t.body, status: t.status,
     creator_name: t.creator_name, created_by: t.created_by,
-    last_run_local: S.utcToColombiaLocal(t.last_run_at),
+    last_run_local: S.utcToColombiaLocal(t.last_run_at, tz),
     runs_count: t.runs_count, sent_count: t.sent_count, failed_count: t.failed_count,
     skipped_count: t.skipped_count || 0,
     opened_count: t.opened_count || 0, clicked_count: t.clicked_count || 0, problem_count: t.problem_count || 0,
@@ -167,6 +172,8 @@ function resolveContent(input, current, seg, actor) {
 // Valida y normaliza el payload de crear/editar. Devuelve { error } o { value }.
 // Al editar, el grupo y el tipo (una vez / repetitivo) no cambian.
 function validate(input, current, actor) {
+  // Hora del país del sistema del creador; un toque ya creado conserva la suya.
+  const tz = current ? (current.tz_offset ?? -5) : tzOf(actor);
   const audience = current ? current.audience : String(input.audience || '');
   const segment = current ? current.segment : String(input.segment || 'upcoming');
   const seg = S.getSegment(audience, segment);
@@ -179,7 +186,7 @@ function validate(input, current, actor) {
 
   // Todo grupo salvo el recordatorio de B.O.M se dirige según el evento activo de Eventos
   // (a quién llegó a la etapa o a qué evento invitarlo); sin evento no hay forma de saber a quién.
-  if (!tiedToBom && !S.nextEvent(audience, actor.system_id)) {
+  if (!tiedToBom && !S.nextEvent(audience, actor.system_id, new Date(), tz)) {
     return { error: `No hay un evento ${EVENT_NAMES[audience]} activo en Eventos: sin él no puedo saber a quién dirigir el toque` };
   }
 
@@ -196,19 +203,19 @@ function validate(input, current, actor) {
     name, audience, segment, recurring: recurring ? 1 : 0, window_days: windowDays,
     content_mode: content.mode, preset_id: content.presetId,
     subject: content.subject, body: content.body, ...content.ev,
-    weekdays: null, send_time: null, days_before: 0, bom_date: null, send_at: null,
+    weekdays: null, send_time: null, days_before: 0, bom_date: null, send_at: null, tz_offset: tz,
   };
 
   if (!recurring) {
     if (tiedToBom) {
       const bomDate = String(input.bom_date ?? current?.bom_date ?? '').trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(bomDate)) return { error: 'Elige el B.O.M al que va dirigido' };
-      if (bomDate < localDate()) return { error: 'Ese B.O.M ya pasó' };
+      if (bomDate < localDate(new Date(), tz)) return { error: 'Ese B.O.M ya pasó' };
       out.bom_date = bomDate;
     }
     let sendAt;
     if (input.send_at_local !== undefined || !current) {
-      sendAt = S.colombiaLocalToUtc(input.send_at_local);
+      sendAt = S.colombiaLocalToUtc(input.send_at_local, tz);
       if (!sendAt) return { error: 'Elige la fecha y hora de envío' };
       if (sendAt <= new Date().toISOString().slice(0, 19).replace('T', ' ')) {
         return { error: 'La fecha de envío debe ser futura' };
@@ -216,7 +223,7 @@ function validate(input, current, actor) {
     } else {
       sendAt = current.send_at;
     }
-    if (tiedToBom && S.utcToColombiaLocal(sendAt).slice(0, 10) > out.bom_date) {
+    if (tiedToBom && S.utcToColombiaLocal(sendAt, tz).slice(0, 10) > out.bom_date) {
       return { error: 'El envío debe ser a más tardar el día del B.O.M' };
     }
     out.send_at = sendAt;
@@ -246,7 +253,7 @@ function validate(input, current, actor) {
       return { error: 'Los días de anticipación deben estar entre 0 y 3' };
     }
   }
-  const next = S.computeNextRun({ audience, segment, weekdays: days, send_time: sendTime, days_before: daysBefore });
+  const next = S.computeNextRun({ audience, segment, weekdays: days, send_time: sendTime, days_before: daysBefore, tz });
   if (!next) return { error: 'No se pudo calcular el próximo envío con esos días' };
   Object.assign(out, { weekdays: days.join(','), send_time: sendTime, days_before: daysBefore, send_at: next.send_at, bom_date: next.bom_date });
   return { value: out };
@@ -257,6 +264,8 @@ function validate(input, current, actor) {
 // Datos para el formulario: B.O.M próximos, grupos, versiones activas y hora/fecha sugeridas.
 router.get('/meta', ...leaders, (req, res) => {
   const scope = scopeUsersClause(req.user, 'u');
+  const brand = B.brandOfSystem(req.user.system_id);
+  const tz = brand.tz;
   const boms = db.prepare(`
     SELECT g.bom_assigned_date AS bom_date, COUNT(DISTINCT lower(g.email)) AS books
     FROM guests g
@@ -268,10 +277,10 @@ router.get('/meta', ...leaders, (req, res) => {
       ${scope.sql}
     GROUP BY g.bom_assigned_date
     ORDER BY g.bom_assigned_date
-  `).all(localDate(), ...scope.params).map((r) => ({ ...r, label: S.formatBomDate(r.bom_date) }));
+  `).all(localDate(new Date(), tz), ...scope.params).map((r) => ({ ...r, label: S.formatBomDate(r.bom_date) }));
 
   const segments = Object.entries(S.SEGMENTS).map(([key, s]) => {
-    const ev = S.nextEvent(s.audience, req.user.system_id);
+    const ev = S.nextEvent(s.audience, req.user.system_id, new Date(), tz);
     const countable = key !== 'bom:upcoming' && !!ev;
     return {
       key, audience: s.audience, segment: s.segment, retarget: s.retarget,
@@ -288,7 +297,7 @@ router.get('/meta', ...leaders, (req, res) => {
   `).all();
   const eventDefaults = {};
   Object.keys(S.AUDIENCES).forEach((k) => {
-    const e = S.nextEvent(k, req.user.system_id);
+    const e = S.nextEvent(k, req.user.system_id, new Date(), tz);
     eventDefaults[k] = e ? { date: e.date, time: e.time, date_label: S.formatBomDate(e.date) } : null;
   });
   // Días de la semana con B.O.M activo en Eventos (para limitar los recordatorios repetitivos de B.O.M).
@@ -296,6 +305,8 @@ router.get('/meta', ...leaders, (req, res) => {
   res.json({
     boms, segments, presets, event_defaults: eventDefaults, event_days: eventDays,
     window_options: S.WINDOW_OPTIONS, caps: S.CAPS,
+    // Identidad del sistema de quien crea el toque: define la hora local y el nombre en los correos.
+    brand: { name: brand.name, country: brand.country, country_label: brand.label, tz: brand.tz, tz_name: brand.tzName, currency: brand.currency },
   });
 });
 
@@ -309,7 +320,7 @@ router.post('/preview', ...leaders, (req, res) => {
   if (seg.audience === 'bom' && !seg.retarget && !bomDate) {
     return res.status(400).json({ error: 'Elige primero el B.O.M al que va dirigido' });
   }
-  const out = S.previewRecipients({ audience: seg.audience, segment: seg.segment, window_days: windowDays, bom_date: bomDate }, req.user);
+  const out = S.previewRecipients({ audience: seg.audience, segment: seg.segment, window_days: windowDays, bom_date: bomDate, tz_offset: tzOf(req.user) }, req.user);
   res.json(out);
 });
 
@@ -329,12 +340,15 @@ router.post('/test', ...leaders, testLimiter, async (req, res) => {
   const content = resolveContent(req.body || {}, null, seg, req.user);
   if (content.error) return res.status(400).json({ error: content.error });
 
-  const bomDate = /^\d{4}-\d{2}-\d{2}$/.test(req.body.bom_date || '') ? req.body.bom_date : localDate();
-  const ctxEvent = S.nextEvent(seg.audience, req.user.system_id);
-  const eventDate = seg.audience === 'bom' && !seg.retarget ? bomDate : (ctxEvent ? ctxEvent.date : localDate());
+  const brand = B.brandOfSystem(req.user.system_id);
+  const tz = brand.tz;
+  const today = localDate(new Date(), tz);
+  const bomDate = /^\d{4}-\d{2}-\d{2}$/.test(req.body.bom_date || '') ? req.body.bom_date : today;
+  const ctxEvent = S.nextEvent(seg.audience, req.user.system_id, new Date(), tz);
+  const eventDate = seg.audience === 'bom' && !seg.retarget ? bomDate : (ctxEvent ? ctxEvent.date : today);
   const fake = { audience: seg.audience, segment: seg.segment, bom_date: bomDate, ...content.ev };
   const vars = S.varsFor({ full_name: 'Invitado de Ejemplo' }, fake, req.user.full_name, {
-    eventDate, missedDate: S.ymdAdd(localDate(), -3), abono: 50000,
+    eventDate, missedDate: S.ymdAdd(today, -3), abono: 50000, tz, brand,
   });
 
   try {
@@ -343,8 +357,9 @@ router.post('/test', ...leaders, testLimiter, async (req, res) => {
       const text = S.renderText(it.body, vars, { dropEmpty: true });
       const r = await sendViaResend({
         to: req.user.email,
+        from: brand.from,
         subject: `[PRUEBA${it.variant ? ` · ${it.variant}` : ''}] ${S.renderText(it.subject, vars)}`,
-        html: S.buildHtml(text, { leaderName: req.user.full_name, unsubUrl: '#' }),
+        html: S.buildHtml(text, { unsubUrl: '#', brandName: brand.name }),
         text,
       });
       if (r && r.skipped) return res.status(503).json({ error: 'El envío de correo no está configurado en el servidor' });
@@ -373,7 +388,7 @@ router.get('/problems', ...leaders, (req, res) => {
     id: r.id, name: r.full_name, email: r.email, toque_name: r.toque_name,
     problem: r.complained_at ? 'spam' : 'rebote',
     detail: r.complained_at ? 'Marcó el correo como spam' : (r.bounce_type === 'Permanent' ? 'El correo no existe o no recibe mensajes' : 'El correo rebotó'),
-    at_local: S.utcToColombiaLocal(r.complained_at || r.bounced_at),
+    at_local: S.utcToColombiaLocal(r.complained_at || r.bounced_at, tzOf(req.user)),
     suppressed: !!r.suppressed,
   }));
   res.json({ problems: rows });
@@ -386,7 +401,7 @@ router.get('/suppressed', ...supremo, (req, res) => {
     SELECT b.email, b.reason, b.created_at,
            (SELECT g.full_name FROM guests g WHERE lower(g.email) = b.email LIMIT 1) AS full_name
     FROM seguimiento_bajas b ORDER BY b.created_at DESC LIMIT 500
-  `).all().map((r) => ({ ...r, reason: r.reason || 'baja', at_local: S.utcToColombiaLocal(r.created_at) }));
+  `).all().map((r) => ({ ...r, reason: r.reason || 'baja', at_local: S.utcToColombiaLocal(r.created_at, tzOf(req.user)) }));
   res.json({ suppressed: rows });
 });
 router.delete('/suppressed/:email', ...supremo, (req, res) => {
@@ -489,10 +504,10 @@ router.post('/', ...leaders, (req, res) => {
   const info = db.prepare(`
     INSERT INTO seguimiento_toques
       (name, audience, segment, window_days, recurring, bom_date, send_at, weekdays, send_time, days_before, subject, body,
-       content_mode, preset_id, ev_hora, ev_lugar, ev_duracion, ev_pago, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       content_mode, preset_id, ev_hora, ev_lugar, ev_duracion, ev_pago, tz_offset, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(v.name, v.audience, v.segment, v.window_days, v.recurring, v.bom_date, v.send_at, v.weekdays, v.send_time, v.days_before,
-    v.subject, v.body, v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, v.ev_pago, req.user.id);
+    v.subject, v.body, v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, v.ev_pago, v.tz_offset, req.user.id);
   res.status(201).json({ toque: shape(visibleToque(info.lastInsertRowid, req.user)) });
 });
 

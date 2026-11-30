@@ -9,6 +9,7 @@ const { ROLE_LABELS, ROLES } = require('../utils/stages');
 const { BHIP_RANKS, isValidRank } = require('../utils/bhip');
 const { generateInitialPassword } = require('../utils/password');
 const { sendWelcomeEmail, sendAdminResetEmail } = require('../utils/email');
+const { brandOfSystem } = require('../utils/brand');
 
 const router = express.Router();
 const generateCode = customAlphabet('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 6);
@@ -266,6 +267,7 @@ router.post('/', requireAuth, async (req, res) => {
       roleLabel: ROLE_LABELS[role],
       rank: bhip_rank,
       loginUrl,
+      brand: brandOfSystem(finalSystemId).name,
     });
     emailSent = !result.skipped;
   } catch (err) {
@@ -528,6 +530,7 @@ router.post('/:id/reset-password', requireAuth, async (req, res) => {
     emailResult = await sendAdminResetEmail({
       to: target.email, name: target.full_name,
       distributorCode: target.distributor_code, password: tempPwd,
+      brand: brandOfSystem(target.system_id).name,
     });
   } catch (e) { console.error('[reset-password/email]', e.message); }
 

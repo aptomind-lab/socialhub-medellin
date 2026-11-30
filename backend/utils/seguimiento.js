@@ -25,11 +25,14 @@ const db = require('../db');
 const { scopeUsersClause } = require('../middleware/auth');
 const { sendViaResend } = require('./email');
 const { TZ_OFFSET_HOURS, localDate, localTime } = require('./tz');
+const B = require('./brand');
 const { nextOccurrencesForWeeklyEvent, DAYS } = require('./calendar');
 const { PRESETS } = require('./seguimiento_presets');
 
 const LEADER_ROLES = ['lider_supremo', 'system_leader', 'module_leader'];
-const BASE_VARS = ['nombre', 'nombre_completo', 'lider'];
+// El correo nunca lleva el nombre del líder (va como marca SHM). {lider} ya no se ofrece; los toques
+// antiguos que lo usaban se envían con esa línea omitida.
+const BASE_VARS = ['nombre', 'nombre_completo'];
 const EVENT_VARS = ['hora', 'lugar', 'duracion']; // datos del evento que escribe quien crea el toque
 const PAID_OR_LATER = ['BOLETO_PAGO', 'BOLETO_ABONADO', 'BIT', 'POWER_TALK', 'PLAN_TRABAJO', 'FIRMADO'];
 
@@ -199,6 +202,7 @@ function ensureSchema() {
   addColumn('seguimiento_toques', 'segment', "TEXT NOT NULL DEFAULT 'upcoming'"); // upcoming | noshow | nopago | abonado
   addColumn('seguimiento_toques', 'window_days', 'INTEGER NOT NULL DEFAULT 14');   // retargeting: 7 | 14
   addColumn('seguimiento_toques', 'ev_pago', 'TEXT');                              // datos de pago (opcional)
+  addColumn('seguimiento_toques', 'tz_offset', 'INTEGER NOT NULL DEFAULT -5');    // huso del país del creador (horas)
   addColumn('seguimiento_toques', 'skipped_count', 'INTEGER NOT NULL DEFAULT 0');  // omitidos por el tope
   addColumn('seguimiento_envios', 'variant', 'TEXT');      // A/B/C/R/NA..., NULL = texto propio
   addColumn('seguimiento_envios', 'preset_id', 'INTEGER');
@@ -239,21 +243,22 @@ function ensureSchema() {
 }
 ensureSchema();
 
-// ─────── Fechas (hora Colombia, UTC-5 sin DST) ───────
+// ─────── Fechas (hora local del país del sistema; por defecto Colombia UTC-5) ───────
+// `tz` = horas respecto a UTC (Colombia -5, México -6). Los nombres *Colombia* se conservan por compatibilidad.
 // 'YYYY-MM-DDTHH:MM' en hora Colombia → 'YYYY-MM-DD HH:MM:SS' UTC (formato de datetime('now')).
-function colombiaLocalToUtc(local) {
+function colombiaLocalToUtc(local, tz = TZ_OFFSET_HOURS) {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(local || ''));
   if (!m) return null;
-  const ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - TZ_OFFSET_HOURS * 3600 * 1000;
+  const ms = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - tz * 3600 * 1000;
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return null;
   return d.toISOString().slice(0, 19).replace('T', ' ');
 }
 // 'YYYY-MM-DD HH:MM:SS' UTC → 'YYYY-MM-DDTHH:MM' hora Colombia.
-function utcToColombiaLocal(utc) {
+function utcToColombiaLocal(utc, tz = TZ_OFFSET_HOURS) {
   if (!utc) return null;
   const d = new Date(String(utc).replace(' ', 'T') + 'Z');
-  return new Date(d.getTime() + TZ_OFFSET_HOURS * 3600 * 1000).toISOString().slice(0, 16);
+  return new Date(d.getTime() + tz * 3600 * 1000).toISOString().slice(0, 16);
 }
 function formatBomDate(iso) {
   return new Intl.DateTimeFormat('es-CO', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
@@ -270,16 +275,16 @@ const weekdayOf = (ymd) => new Date(ymd + 'T00:00:00Z').getUTCDay(); // 0=doming
 //   recordatorio de B.O.M → para cada B.O.M (fecha D) cuyo día esté elegido, el envío es
 //                           `days_before` días antes de D a la hora indicada; devuelve también D.
 //   los demás             → cada día elegido a la hora indicada.
-function computeNextRun({ audience, segment, weekdays, send_time, days_before }, after = new Date()) {
+function computeNextRun({ audience, segment, weekdays, send_time, days_before, tz = TZ_OFFSET_HOURS }, after = new Date()) {
   const tiedToBom = audience === 'bom' && (segment || 'upcoming') === 'upcoming';
   const afterUtc = after.toISOString().slice(0, 19).replace('T', ' ');
-  const start = localDate(after);
+  const start = localDate(after, tz);
   const horizon = tiedToBom ? 60 : 21;
   for (let i = 0; i <= horizon; i++) {
     const day = ymdAdd(start, i);
     if (!weekdays.includes(weekdayOf(day))) continue;
     const fireDay = tiedToBom ? ymdAdd(day, -(days_before || 0)) : day;
-    const fire = colombiaLocalToUtc(`${fireDay}T${send_time}`);
+    const fire = colombiaLocalToUtc(`${fireDay}T${send_time}`, tz);
     if (fire && fire > afterUtc) return { send_at: fire, bom_date: tiedToBom ? day : null };
   }
   return null;
@@ -322,10 +327,9 @@ function fmtHora(hhmm) {
   h = h % 12 || 12;
   return `${h}:${m[2]} ${suf}`;
 }
-function formatCOP(n) {
-  if (n == null || Number.isNaN(Number(n))) return '';
-  return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(n));
-}
+// Dinero con la moneda del país del sistema (por defecto COP).
+function formatMoney(n, brand) { return B.formatMoney(n, brand); }
+const formatCOP = (n) => B.formatMoney(n, B.COUNTRIES.CO);
 
 // ─────── Eventos (sección Eventos) ───────
 // Eventos activos de la etapa de la audiencia (los de su sistema + los globales que no haya ocultado).
@@ -374,11 +378,11 @@ function prevOccurrence(ev, dateIso) {
 
 // Próxima fecha (y hora) del evento de la etapa de la audiencia, según Eventos.
 // Las variables {fecha_bit} / {fecha_pt} / la hora sugerida salen de aquí. { date, time, ev } o null.
-function nextEvent(audience, systemId, after = new Date()) {
+function nextEvent(audience, systemId, after = new Date(), tz = TZ_OFFSET_HOURS) {
   if (!EVENT_STAGE[audience]) return null;
   const events = eventsFor(audience, systemId);
-  const today = localDate(after);
-  const nowHHMM = localTime(after);
+  const today = localDate(after, tz);
+  const nowHHMM = localTime(after, tz);
   const ref = new Date(today + 'T00:00:00Z');
   let best = null;
   for (const ev of events) {
@@ -409,8 +413,8 @@ function lastEvent(audience, systemId, beforeDate) {
 
 // Ventana de un recordatorio (boleto B.I.T / Power Talk): el próximo evento y la fecha del
 // evento anterior. Solo entran quienes llegaron a la etapa DESDE el evento anterior.
-function audienceWindow(audience, systemId, after = new Date()) {
-  const e = nextEvent(audience, systemId, after);
+function audienceWindow(audience, systemId, after = new Date(), tz = TZ_OFFSET_HOURS) {
+  const e = nextEvent(audience, systemId, after, tz);
   if (!e) return null;
   return { eventDate: e.date, since: prevOccurrence(e.ev, e.date) || ymdAdd(e.date, -7) };
 }
@@ -422,7 +426,7 @@ function varsFor(guest, toque, leaderName, ctx = {}) {
   const vars = {
     nombre: full.split(/\s+/)[0] || '',
     nombre_completo: full,
-    lider: leaderName || '',
+    lider: '', // sin nombre del líder en ningún correo
     hora: fmtHora(toque.ev_hora),
     lugar: toque.ev_lugar || '',
     duracion: toque.ev_duracion || '',
@@ -436,12 +440,12 @@ function varsFor(guest, toque, leaderName, ctx = {}) {
   }
   if (toque.audience === 'bit_ticket') {
     // Boleto sin pagar / abonado: si ya eligieron a cuál B.I.T irán, esa fecha; si no, el próximo B.I.T.
-    const own = ctx.guestBitDate && ctx.guestBitDate >= localDate() ? ctx.guestBitDate : null;
+    const own = ctx.guestBitDate && ctx.guestBitDate >= localDate(new Date(), ctx.tz ?? TZ_OFFSET_HOURS) ? ctx.guestBitDate : null;
     vars.fecha_bit = fmt(['nopago', 'abonado'].includes(toque.segment) ? (own || ctx.eventDate) : ctx.eventDate);
   }
   if (toque.audience === 'power_talk') vars.fecha_pt = fmt(ctx.eventDate);
   vars.fecha_perdida = fmt(ctx.missedDate);
-  vars.abono = formatCOP(ctx.abono);
+  vars.abono = formatMoney(ctx.abono, ctx.brand);
   return vars;
 }
 function esc(s) {
@@ -481,21 +485,17 @@ function renderBodyHtml(text) {
   return out.replace(/\r?\n/g, '<br>');
 }
 
-function buildHtml(bodyText, { leaderName, unsubUrl }) {
+function buildHtml(bodyText, { unsubUrl, brandName = B.PLATFORM_NAME }) {
   const bodyHtml = renderBodyHtml(bodyText);
-  // "Enviado por X" solo si el texto no está ya firmado con ese nombre (evita repetirlo).
-  const signed = leaderName && String(bodyText).toLowerCase().includes(String(leaderName).toLowerCase());
-  const sentBy = leaderName && !signed ? `Enviado por ${esc(leaderName)}.<br>` : '';
   return `<!DOCTYPE html>
-<html lang="es"><head><meta charset="UTF-8"><title>SHM</title></head>
+<html lang="es"><head><meta charset="UTF-8"><title>${esc(brandName)}</title></head>
 <body style="margin:0;padding:0;background:#0B1B2B;font-family:'Helvetica Neue',Arial,sans-serif;color:#F5EFE2;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#0B1B2B;padding:32px 0;">
     <tr><td align="center">
       <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#0F2236;border:1px solid #C9A24A;border-radius:14px;">
-        <tr><td style="padding:28px 36px 0 36px;font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">SHM</td></tr>
+        <tr><td style="padding:28px 36px 0 36px;font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">${esc(brandName)}</td></tr>
         <tr><td style="padding:18px 36px 8px 36px;font-size:15px;line-height:1.7;color:#E8DFC9;">${bodyHtml}</td></tr>
         <tr><td style="padding:18px 36px 28px 36px;font-size:11px;line-height:1.6;color:#8FA3B8;border-top:1px solid rgba(201,162,74,0.2);">
-          ${sentBy}
           Si no quieres recibir más recordatorios, <a href="${unsubUrl}" style="color:#8FA3B8;">haz clic aquí</a>.
         </td></tr>
       </table>
@@ -505,17 +505,19 @@ function buildHtml(bodyText, { leaderName, unsubUrl }) {
 }
 
 // ─────── Audiencias ───────
-const LAST_STAGE_SCAN = (stages) =>
-  `date((SELECT MAX(h.scanned_at) FROM stage_history h WHERE h.guest_id = g.id AND h.to_stage IN (${stages.map((s) => `'${s}'`).join(',')})), '-5 hours')`;
+const LAST_STAGE_SCAN_TZ = (stages, tz = TZ_OFFSET_HOURS) =>
+  `date((SELECT MAX(h.scanned_at) FROM stage_history h WHERE h.guest_id = g.id AND h.to_stage IN (${stages.map((s) => `'${s}'`).join(',')})), '${Number(tz)} hours')`;
 
 // Condición SQL de un toque según su grupo. Devuelve { sql, params, missed(row) } o null si
 // no se puede dirigir (p. ej. no hay evento activo en Eventos).
 function recipientQuery(toque, actor) {
   const seg = getSegment(toque.audience, toque.segment);
   if (!seg) return null;
-  const today = localDate();
+  const tz = toque.tz_offset ?? TZ_OFFSET_HOURS;
+  const today = localDate(new Date(), tz);
   const winStart = ymdAdd(today, -(toque.window_days || 14));
   const sid = actor.system_id;
+  const LAST_STAGE_SCAN = (st) => LAST_STAGE_SCAN_TZ(st, tz); // eslint-disable-line no-shadow
   const boletoScan = LAST_STAGE_SCAN(['BOLETO_PAGO', 'BOLETO_ABONADO']);
 
   switch (`${toque.audience}:${toque.segment || 'upcoming'}`) {
@@ -523,7 +525,7 @@ function recipientQuery(toque, actor) {
       return { sql: "g.current_stage = 'REGISTRO' AND g.bom_assigned_date = ?", params: [toque.bom_date], missed: null };
 
     case 'bit_ticket:upcoming': {
-      const w = audienceWindow('bit_ticket', sid);
+      const w = audienceWindow('bit_ticket', sid, new Date(), tz);
       if (!w) return null;
       // Si el líder asignó el B.I.T al escanear el boleto, manda esa fecha; sin fecha, el boleto reciente.
       return {
@@ -533,20 +535,20 @@ function recipientQuery(toque, actor) {
       };
     }
     case 'power_talk:upcoming': {
-      const w = audienceWindow('power_talk', sid);
+      const w = audienceWindow('power_talk', sid, new Date(), tz);
       if (!w) return null;
       return { sql: `g.current_stage = 'BIT' AND ${LAST_STAGE_SCAN(['BIT'])} >= ?`, params: [w.since], missed: null };
     }
 
     case 'bom:noshow':
-      if (!nextEvent('bom', sid)) return null; // sin un próximo B.O.M no hay a qué invitarlos
+      if (!nextEvent('bom', sid, new Date(), tz)) return null; // sin un próximo B.O.M no hay a qué invitarlos
       return {
         sql: "g.current_stage = 'REGISTRO' AND g.bom_assigned_date IS NOT NULL AND g.bom_assigned_date < ? AND g.bom_assigned_date >= ?",
         params: [today, winStart], missed: (r) => r.bom_assigned_date,
       };
 
     case 'bit_ticket:noshow': {
-      if (!nextEvent('bit_ticket', sid)) return null;
+      if (!nextEvent('bit_ticket', sid, new Date(), tz)) return null;
       const last = lastEvent('bit_ticket', sid, today);
       const lastDate = last ? last.date : null;
       return {
@@ -558,7 +560,7 @@ function recipientQuery(toque, actor) {
       };
     }
     case 'power_talk:noshow': {
-      if (!nextEvent('power_talk', sid)) return null;
+      if (!nextEvent('power_talk', sid, new Date(), tz)) return null;
       const last = lastEvent('power_talk', sid, today);
       if (!last || last.date < winStart) return null;
       const prev = prevOccurrence(last.ev, last.date) || ymdAdd(last.date, -7);
@@ -568,10 +570,10 @@ function recipientQuery(toque, actor) {
       };
     }
     case 'bit_ticket:nopago':
-      if (!nextEvent('bit_ticket', sid)) return null;
+      if (!nextEvent('bit_ticket', sid, new Date(), tz)) return null;
       return { sql: `g.current_stage = 'BOLETO_NO_PAGO' AND ${LAST_STAGE_SCAN(['BOLETO_NO_PAGO'])} >= ?`, params: [winStart], missed: null };
     case 'bit_ticket:abonado':
-      if (!nextEvent('bit_ticket', sid)) return null;
+      if (!nextEvent('bit_ticket', sid, new Date(), tz)) return null;
       return { sql: `g.current_stage = 'BOLETO_ABONADO' AND ${LAST_STAGE_SCAN(['BOLETO_ABONADO'])} >= ?`, params: [winStart], missed: null };
     default:
       return null;
@@ -584,7 +586,7 @@ function recipientsFor(toque, actor) {
   if (!q) return [];
   const scope = scopeUsersClause(actor, 'u');
   const rows = db.prepare(`
-    SELECT g.id, g.full_name, g.email, g.qr_token, g.bit_assigned_date, g.bom_assigned_date,
+    SELECT g.id, g.full_name, g.email, g.qr_token, g.bit_assigned_date, g.bom_assigned_date, u.system_id AS system_id,
            (SELECT h.amount FROM stage_history h
              WHERE h.guest_id = g.id AND h.to_stage = 'BOLETO_ABONADO' AND h.amount IS NOT NULL
              ORDER BY h.scanned_at DESC LIMIT 1) AS abono
@@ -607,7 +609,7 @@ function recipientsFor(toque, actor) {
 }
 // Cuántos books entrarían hoy en un grupo (para mostrarlo en el formulario).
 function segmentCount(audience, segment, actor, windowDays = 14) {
-  return recipientsFor({ audience, segment, window_days: windowDays, bom_date: null }, actor).length;
+  return recipientsFor({ audience, segment, window_days: windowDays, bom_date: null, tz_offset: B.brandOfSystem(actor.system_id).tz }, actor).length;
 }
 // Lista de destinatarios para que el líder la revise antes de programar.
 function previewRecipients(toque, actor, limit = 200) {
@@ -617,7 +619,7 @@ function previewRecipients(toque, actor, limit = 200) {
     recipients: rows.slice(0, limit).map((r) => ({
       id: r.id, name: r.full_name, email: r.email,
       detail: r.missed_date ? `Faltó el ${formatBomDate(r.missed_date)}`
-        : (toque.segment === 'abonado' && r.abono != null ? `Abonó ${formatCOP(r.abono)}` : ''),
+        : (toque.segment === 'abonado' && r.abono != null ? `Abonó ${formatMoney(r.abono, B.brandOfSystem(r.system_id))}` : ''),
     })),
   };
 }
@@ -655,16 +657,20 @@ async function sendToque(toque) {
   const creatorInactive = !creator.active;
   if (creatorInactive) console.warn(`[seguimiento] toque ${toque.id}: creador desactivado, se omite el envío`);
 
+  const tz = toque.tz_offset ?? TZ_OFFSET_HOURS; // huso del país del creador
+  const brandCache = new Map(); // marca (nombre, moneda) por sistema del invitador
+  const brandOf = (sid) => { const k = sid || 0; if (!brandCache.has(k)) brandCache.set(k, B.brandOfSystem(sid)); return brandCache.get(k); };
+
   const upcomingBom = toque.audience === 'bom' && !seg.retarget;
   // Cada ejecución es una "ocurrencia": en recordatorio de B.O.M, el B.O.M; en el resto, el día del envío.
   const occurrence = upcomingBom
     ? toque.bom_date
-    : (utcToColombiaLocal(toque.send_at) || '').slice(0, 10);
+    : (utcToColombiaLocal(toque.send_at, tz) || '').slice(0, 10);
   // Un recordatorio de B.O.M cuyo día ya pasó no tiene sentido (p.ej. servidor caído).
-  const stale = upcomingBom && toque.bom_date < localDate();
+  const stale = upcomingBom && toque.bom_date < localDate(new Date(), tz);
 
   // Fecha del evento al que se invita (próximo evento de Eventos): variables {fecha_*} y medición.
-  const nextEv = upcomingBom ? null : nextEvent(toque.audience, creator.system_id);
+  const nextEv = upcomingBom ? null : nextEvent(toque.audience, creator.system_id, new Date(), tz);
   const eventDate = upcomingBom ? toque.bom_date : (nextEv ? nextEv.date : null);
 
   // Contenido: texto propio, una versión elegida, o prueba A/B (reparto equilibrado).
@@ -735,8 +741,10 @@ async function sendToque(toque) {
     }
     try {
       if (!configured) throw new Error('RESEND_API_KEY no configurada');
+      // Cada correo sale con el nombre y la moneda del sistema de quien invitó a ese book.
+      const brand = brandOf(g.system_id);
       const vars = varsFor(g, toque, creator.full_name, {
-        eventDate, missedDate: g.missed_date, guestBitDate: g.bit_assigned_date, abono: g.abono,
+        eventDate, missedDate: g.missed_date, guestBitDate: g.bit_assigned_date, abono: g.abono, tz, brand,
       });
       const subjectTpl = chosen ? chosen.subject : toque.subject;
       const bodyTpl = chosen ? chosen.body : toque.body;
@@ -744,8 +752,9 @@ async function sendToque(toque) {
       const unsubUrl = unsubscribeUrl(g.qr_token);
       const r = await sendViaResend({
         to: g.email,
+        from: brand.from,
         subject: renderText(subjectTpl, vars),
-        html: buildHtml(bodyText, { leaderName: creator.full_name, unsubUrl }),
+        html: buildHtml(bodyText, { unsubUrl, brandName: brand.name }),
         text: `${bodyText}\n\n—\nSi no quieres recibir más recordatorios: ${unsubUrl}`,
       });
       if (r && r.skipped) throw new Error('Correo no configurado en el servidor');
@@ -766,6 +775,7 @@ async function sendToque(toque) {
       weekdays: String(toque.weekdays || '').split(',').filter(Boolean).map(Number),
       send_time: toque.send_time,
       days_before: toque.days_before,
+      tz,
     }, new Date());
     db.prepare(`
       UPDATE seguimiento_toques
@@ -822,7 +832,7 @@ function startScheduler() {
 
 module.exports = {
   LEADER_ROLES, AUDIENCES, SEGMENTS, CONTENT_MODES, EVENT_VARS, WINDOW_OPTIONS, CAPS, PAID_OR_LATER,
-  getSegment, usedVars, fmtHora, formatCOP, nextEvent, lastEvent, eventWeekdays, audienceWindow,
+  getSegment, usedVars, fmtHora, formatCOP, formatMoney, nextEvent, lastEvent, eventWeekdays, audienceWindow,
   colombiaLocalToUtc, utcToColombiaLocal, formatBomDate, computeNextRun, ymdAdd,
   unknownVars, renderText, varsFor, buildHtml, unsubscribeUrl,
   recipientsFor, segmentCount, previewRecipients, capReached, startScheduler, processDueToques,
