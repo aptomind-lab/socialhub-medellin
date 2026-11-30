@@ -197,7 +197,6 @@
 
   function loadView(v) {
     if (v === 'overview')   loadOverview();
-    if (v === 'alerts')     loadAlerts();
     if (v === 'comparison') loadComparison();
     if (v === 'funnel')     loadFunnel();
     if (v === 'team')       loadTeam();
@@ -800,6 +799,7 @@
       $('kpi-msgs').textContent = kpis.kpis.messages_per_active ?? kpis.kpis.messages_per_signed ?? '—';
       $('kpi-conv').textContent = (kpis.kpis.bit_to_signed_pct ?? 0) + '%';
       drawMonthly(monthly.monthly);
+      loadAlerts();
       if (me.role === 'system_leader') {
         $('modules-panel').hidden = false;
         drawByModule(byMod.modules);
@@ -3286,7 +3286,7 @@ async function loadEvents() {
 
   $('new-event').addEventListener('click', () => openEventEditor(null));
 
-  // ============ ALERTS ============
+  // ============ ALERTAS (viven dentro de Resumen) ============
   const ALERT_BUCKETS = ['no_messages_48h', 'near_two_weeks_bit', 'two_weeks_wg'];
 
   async function loadAlerts() {

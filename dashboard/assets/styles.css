@@ -735,6 +735,12 @@ button.primary.sm { padding: var(--space-2) var(--space-4); font-size: var(--tex
 .nav-item.active .nav-badge { background: var(--accent); }
 
 /* ==== ALERT GRID ==== */
+/* Alertas dentro de Resumen */
+.overview-alerts { margin-bottom: var(--space-6); }
+.overview-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.overview-sec-head h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.02em; }
+.overview-sec-head .muted { font-size: var(--text-xs); }
+.overview-alerts .alert-list { max-height: 210px; }
 .alert-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
