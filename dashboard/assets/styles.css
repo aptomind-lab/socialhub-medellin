@@ -203,12 +203,19 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 /* Panel lateral: qué significa metanoia, sobre el patrón de rombos de la marca */
 .login-aside {
-  position: relative; overflow: hidden; background: var(--surface);
+  position: relative; overflow: hidden; background-color: var(--surface);
+  /* Patrón de rombos de la marca (muy tenue) */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M16 0 32 16 16 32 0 16Z' fill='none' stroke='rgba(255,255,255,0.05)'/%3E%3C/svg%3E");
+  background-size: 32px 32px;
   border-left: 1px solid var(--border);
   display: flex; flex-direction: column; justify-content: center;
-  padding: var(--space-10) var(--space-9);
+  padding: var(--space-10) var(--space-9) 260px;
 }
-.login-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* La cadena de rombos conserva su proporción y se ancla abajo; el texto nunca se monta encima. */
+.login-art {
+  position: absolute; left: 50%; bottom: var(--space-7); transform: translateX(-50%);
+  width: min(calc(100% - 2 * var(--space-5)), 520px); height: auto;
+}
 .login-art .d { transform-box: fill-box; transform-origin: center; animation: diamond-in 700ms var(--ease-out) both; }
 .login-art .d1 { animation-delay: 120ms; } .login-art .d2 { animation-delay: 200ms; }
 .login-art .d3 { animation-delay: 280ms; } .login-art .d4 { animation-delay: 360ms; }
@@ -226,7 +233,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   #login-screen .login-wrap { padding: var(--space-8) var(--space-5) var(--space-6); }
   .login-aside {
     border-left: 0; border-top: 1px solid var(--border);
-    padding: var(--space-8) var(--space-5) 150px; min-height: 340px; justify-content: flex-start;
+    padding: var(--space-8) var(--space-5) 190px; min-height: 340px; justify-content: flex-start;
   }
   .def-word { font-size: 1.625rem; }
   .def-text { font-size: 1rem; }
@@ -1402,3 +1409,19 @@ body.module-gate-open #app-screen .view {
 .tab-btn { letter-spacing: 0.04em; }
 .menu-toggle { color: var(--ink-2); }
 @media (prefers-reduced-motion: reduce) { .login-art .d { animation: none; } }
+
+/* ==== Ojito de contraseña ==== */
+.pw-field { position: relative; display: block; width: 100%; }
+.pw-field > input { padding-right: 46px; }
+.pw-toggle {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  width: 38px; height: 38px; display: grid; place-items: center; padding: 0;
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  color: var(--ink-muted); cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.pw-toggle:hover { color: var(--ink); }
+.pw-toggle[aria-pressed="true"] { color: var(--accent-strong); }
+.pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pw-ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.login-card label:has(+ .pw-field input:focus) { color: var(--accent-strong); transform: translateY(-1px) scale(0.97); }

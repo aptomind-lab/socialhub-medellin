@@ -259,3 +259,17 @@ button.primary:active { transform: translateY(1px); }
   /* En tablet/desktop centramos y limitamos ancho — el scanner es móvil-first */
   .screen { max-width: 520px; margin: 0 auto; padding: 36px 28px; }
 }
+
+/* ==== Ojito de contraseña ==== */
+.pw-field { position: relative; display: block; width: 100%; }
+.pw-field > input { padding-right: 50px; }
+.pw-toggle {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  width: 44px; height: 44px; display: grid; place-items: center; padding: 0;
+  background: transparent; border: 0; border-radius: 8px;
+  color: var(--muted); cursor: pointer;
+}
+.pw-toggle:hover { color: var(--ivory); }
+.pw-toggle[aria-pressed="true"] { color: var(--gold-400); }
+.pw-toggle:focus-visible { outline: 2px solid var(--gold-500); outline-offset: -2px; }
+.pw-ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

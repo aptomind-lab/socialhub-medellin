@@ -378,3 +378,50 @@
     show('login');
   }
 })();
+
+
+// ── Ojito para ver la contraseña mientras se escribe ──
+// Se agrega a todos los campos de contraseña, también a los que se crean después (modales).
+(function () {
+  const ICON_SHOW = '<svg class="pw-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6"/></svg>';
+  const ICON_HIDE = '<svg class="pw-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.585 10.587a2 2 0 0 0 2.829 2.828"/><path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87"/><path d="M3 3l18 18"/></svg>';
+
+  function setVisible(input, btn, visible) {
+    input.type = visible ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    btn.setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    btn.innerHTML = visible ? ICON_HIDE : ICON_SHOW;
+  }
+
+  function enhance(input) {
+    if (input.dataset.pwEnhanced || !input.parentNode) return;
+    input.dataset.pwEnhanced = '1';
+    const wrap = document.createElement('span');
+    wrap.className = 'pw-field';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pw-toggle';
+    wrap.appendChild(btn);
+    setVisible(input, btn, false);
+    btn.addEventListener('mousedown', (e) => e.preventDefault()); // el campo no pierde el foco
+    btn.addEventListener('click', () => {
+      setVisible(input, btn, input.type === 'password');
+      input.focus();
+      try { const n = input.value.length; input.setSelectionRange(n, n); } catch (e) { /* tipo sin selección */ }
+    });
+    // Al enviar el formulario la contraseña vuelve a ocultarse.
+    const form = input.form;
+    if (form) form.addEventListener('submit', () => setVisible(input, btn, false), true);
+  }
+
+  const scan = (root) => root.querySelectorAll('input[type="password"]').forEach(enhance);
+  scan(document);
+  new MutationObserver((records) => {
+    records.forEach((r) => r.addedNodes.forEach((n) => {
+      if (n.nodeType !== 1) return;
+      if (n.matches('input[type="password"]')) enhance(n); else scan(n);
+    }));
+  }).observe(document.body, { childList: true, subtree: true });
+})();
