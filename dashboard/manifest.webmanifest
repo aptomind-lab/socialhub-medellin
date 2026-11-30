@@ -1,0 +1,17 @@
+{
+  "name": "Metanoia",
+  "short_name": "metanoia",
+  "description": "Tu racha, tu liga y tu progreso.",
+  "start_url": "./#racha",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B1B2B",
+  "theme_color": "#0B1B2B",
+  "lang": "es",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -50,6 +50,13 @@
     return data;
   }
 
+  // Puente para racha.js ("Mi racha", la pantalla de inicio).
+  window.MX = {
+    api: (path, opts) => api(path, opts),
+    me: () => me,
+    go: (view) => { const el = document.querySelector(`.nav-item[data-view="${view}"]`); if (el) el.click(); },
+  };
+
   // ============ AUTH ============
   $('login-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -202,8 +209,7 @@
     if (v === 'profile')    loadProfile();
     if (v === 'scanner')    loadScanner();
     if (v !== 'scanner')    stopScanning();
-    if (v === 'logros')     loadLogros();
-    if (v === 'latam')      loadLatam();
+    if (v === 'racha')      { if (window.MXRacha) window.MXRacha.load(); }
     if (v === 'promociones') loadPromotions();
   }
 
@@ -572,87 +578,8 @@
   });
 
   // ============ TOP 10 LATAM ============
-  async function loadLatam() {
-    try {
-      const [signs, bit] = await Promise.all([
-        api('/api/rankings/latam-signs'),
-        api('/api/rankings/latam-bit'),
-      ]);
-      $('latam-signs').innerHTML = renderLatamRows(signs.rows, 'signs');
-      $('latam-bit').innerHTML   = renderLatamRows(bit.rows,   'bit_shows');
-    } catch (err) { handleErr(err); }
-  }
-  function renderLatamRows(rows, metric) {
-    if (!rows || !rows.length) return '<li class="muted">Sin datos del mes aún.</li>';
-    return rows.map((r, i) => {
-      const medal = ['🥇','🥈','🥉'][i] || `${i + 1}.`;
-      const sys = r.system_name ? ` <span class="muted" style="font-size:11px;">· ${r.system_name}</span>` : '';
-      return `<li>
-        <span class="rank-place">${medal}</span>
-        <span class="rank-name">${r.full_name}${sys}</span>
-        <span class="rank-xp">${r[metric]}</span>
-      </li>`;
-    }).join('');
-  }
-
-  // ============ GAMIFICACIÓN ============
-  async function loadLogros() {
-    try {
-      const [me_, week, month] = await Promise.all([
-        api('/api/gamification/me'),
-        api('/api/gamification/rankings/week'),
-        api('/api/gamification/rankings/month'),
-      ]);
-      $('g-streak').textContent   = me_.streak.current_streak;
-      $('g-longest').textContent  = me_.streak.longest_streak;
-      $('g-xp').textContent       = me_.xp_total;
-      $('g-streak-msg').textContent = streakMessage(me_.streak.current_streak);
-
-      $('g-achievements').innerHTML = me_.achievements.map((a) => `
-        <div class="achievement ${a.unlocked ? 'unlocked' : 'locked'}">
-          <div class="achievement-icon">${a.icon}</div>
-          <div class="achievement-label">${a.label}</div>
-          <div class="achievement-desc">${a.desc}</div>
-          ${a.unlocked ? `<div class="achievement-unlocked-at">Desbloqueado ${String(a.unlocked_at).slice(0, 10)}</div>` : '<div class="achievement-locked-tag">Por desbloquear</div>'}
-        </div>
-      `).join('');
-
-      $('rank-week').innerHTML  = renderRanking(week.rows, me.id);
-      $('rank-month').innerHTML = renderRanking(month.rows, me.id);
-    } catch (err) { handleErr(err); }
-  }
-
-  function streakMessage(n) {
-    if (n === 0) return 'Comienza tu racha 💪';
-    if (n === 1) return '¡Buen comienzo!';
-    if (n < 7)   return `Llevas ${n} días — no la rompas 🔥`;
-    if (n < 30)  return `¡${n} días! Estás imparable`;
-    return `${n} días — eres una máquina ⭐`;
-  }
-
-  function renderRanking(rows, meId) {
-    if (!rows || !rows.length) return '<li class="muted">Aún sin actividad — sé el primero 🚀</li>';
-    return rows.slice(0, 5).map((r, i) => {
-      const medal = ['🥇','🥈','🥉'][i] || `${i + 1}.`;
-      const self = r.id === meId ? '<span class="muted" style="font-size:11px;"> (tú)</span>' : '';
-      return `<li>
-        <span class="rank-place">${medal}</span>
-        <span class="rank-name">${r.full_name}${self}</span>
-        <span class="rank-xp">${r.xp} XP</span>
-      </li>`;
-    }).join('');
-  }
-
-  async function refreshStreakBadge() {
-    try {
-      const d = await api('/api/gamification/me');
-      const badge = $('streak-badge');
-      if (badge && d.streak.current_streak > 0) {
-        $('streak-count').textContent = d.streak.current_streak;
-        badge.hidden = false;
-      }
-    } catch (e) { /* silent */ }
-  }
+  // "Mi racha" (racha, liga, logros, Top LATAM) vive en racha.js; aquí solo se refresca la insignia de la barra superior.
+  function refreshStreakBadge() { if (window.MXRacha) window.MXRacha.refreshBadge(); }
 
   function loadProfile() {
     const rows = [
@@ -2703,10 +2630,11 @@
   $('msg-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      await api('/api/messages', {
+      const forUser = parseInt($('msg-user').value, 10);
+      const r = await api('/api/messages', {
         method: 'POST',
         body: JSON.stringify({
-          user_id: parseInt($('msg-user').value, 10),
+          user_id: forUser,
           date: $('msg-date').value,
           messages: parseInt($('msg-count').value, 10) || 0,
           books: parseInt($('msg-books').value, 10) || 0,
@@ -2714,6 +2642,8 @@
         }),
       });
       await loadMessages();
+      // Si registraste tu propio día, se celebra el avance (racha, XP, logros).
+      if (r.gamification && window.MXRacha && forUser === me.id) window.MXRacha.celebrate(r.gamification);
     } catch (err) { alert(err.message); }
   });
 
@@ -2722,10 +2652,11 @@
     $('tiktok-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api('/api/messages', {
+        const forUser = parseInt($('msg-user').value, 10);
+        const r = await api('/api/messages', {
           method: 'POST',
           body: JSON.stringify({
-            user_id: parseInt($('msg-user').value, 10),
+            user_id: forUser,
             date: $('msg-date').value,
             tiktok_minutes: parseInt($('tt-minutes').value, 10) || 0,
             tiktok_leads:   parseInt($('tt-leads').value, 10) || 0,
@@ -2733,6 +2664,7 @@
           }),
         });
         await loadMessages();
+        if (r.gamification && window.MXRacha && forUser === me.id) window.MXRacha.celebrate(r.gamification);
       } catch (err) { alert(err.message); }
     });
   }
@@ -3881,7 +3813,7 @@ async function loadEvents() {
 
       await loadModules();
       showScreen('app');
-      loadOverview();
+      if (window.MXRacha) window.MXRacha.load();
       refreshAlertBadge();
       refreshStreakBadge();
       // Auto-refresh del badge cada 60s

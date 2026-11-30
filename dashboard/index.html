@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0B1B2B" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="metanoia" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Metanoia — Dashboard</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B1B2B'/%3E%3Cpath d='M32 10 54 32 32 54 10 32Z' fill='none' stroke='%23C9A24A' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M32 22 42 32 32 42 22 32Z' fill='%23C9A24A'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -162,8 +168,9 @@
         <div class="me-scope" id="me-scope"></div>
       </div>
       <nav class="nav">
+        <a class="nav-item active" data-view="racha"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2 -2.96 0 -7 -1 -8c0 3.038 -1.773 4.741 -3 6c-1.226 1.26 -2 3.24 -2 5a6 6 0 1 0 12 0c0 -1.532 -1.056 -3.94 -2 -5c-1.786 3 -2.791 3 -4 2z" /></svg><span class="nav-label">Mi racha</span></a>
         <a class="nav-item" data-view="promociones"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21l8 0" /><path d="M12 17l0 4" /><path d="M7 4l10 0" /><path d="M17 4v8a5 5 0 0 1 -10 0v-8" /><path d="M5 9m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M19 9m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /></svg><span class="nav-label">Promociones</span></a>
-        <a class="nav-item active" data-view="overview"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /></svg><span class="nav-label">Resumen</span></a>
+        <a class="nav-item" data-view="overview"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /></svg><span class="nav-label">Resumen</span></a>
         <a class="nav-item" data-view="alerts"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6" /><path d="M9 17v1a3 3 0 0 0 6 0v-1" /></svg><span class="nav-label">Alertas</span><span class="nav-badge" id="alerts-badge" hidden>0</span></a>
         <a class="nav-item" data-view="comparison"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20l10 0" /><path d="M6 6l6 -1l6 1" /><path d="M12 3l0 17" /><path d="M9 12l-3 -6l-3 6a3 3 0 0 0 6 0" /><path d="M21 12l-3 -6l-3 6a3 3 0 0 0 6 0" /></svg><span class="nav-label">Comparación</span></a>
         <a class="nav-item" data-view="funnel"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z" /></svg><span class="nav-label">Embudo</span></a>
@@ -176,8 +183,6 @@
         <a class="nav-item" data-view="messages"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1" /></svg><span class="nav-label">Mensajes</span></a>
         <a class="nav-item" data-view="events" data-roles="lider_supremo,system_leader,module_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" /><path d="M16 3l0 4" /><path d="M8 3l0 4" /><path d="M4 11l16 0" /><path d="M8 15h2v2h-2z" /></svg><span class="nav-label">Eventos</span></a>
         <a class="nav-item" data-view="seguimiento" data-roles="lider_supremo,system_leader,module_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v7.5" /><path d="M3 6l9 6l9 -6" /><path d="M15 18h6" /><path d="M18 15l3 3l-3 3" /></svg><span class="nav-label">Seguimiento</span></a>
-        <a class="nav-item" data-view="latam"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M3.6 9h16.8" /><path d="M3.6 15h16.8" /><path d="M11.5 3a17 17 0 0 0 0 18" /><path d="M12.5 3a17 17 0 0 1 0 18" /></svg><span class="nav-label">Top LATAM</span></a>
-        <a class="nav-item" data-view="logros"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0" /><path d="M12 15l3.4 5.89l1.598 -3.233l3.598 .232l-3.4 -5.889" /><path d="M6.802 12l-3.4 5.89l3.598 -.233l1.598 3.232l3.4 -5.889" /></svg><span class="nav-label">Logros</span></a>
         <a class="nav-item" data-view="profile"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 10m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" /><path d="M6.168 18.849a4 4 0 0 1 3.832 -2.849h4a4 4 0 0 1 3.834 2.855" /></svg><span class="nav-label">Mi Perfil</span></a>
       </nav>
       <button id="logout-btn" class="ghost-btn">Cerrar sesión</button>
@@ -193,7 +198,7 @@
           </div>
         </div>
         <div id="streak-badge" class="streak-badge" hidden title="Tu racha actual">
-          <span class="streak-icon">🔥</span>
+          <svg class="r-ico streak-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2 -2.96 0 -7 -1 -8c0 3.038 -1.773 4.741 -3 6c-1.226 1.26 -2 3.24 -2 5a6 6 0 1 0 12 0c0 -1.532 -1.056 -3.94 -2 -5c-1.786 3 -2.791 3 -4 2z" /></svg>
           <span id="streak-count">0</span>
         </div>
         <div class="user">
@@ -256,7 +261,134 @@
       </section>
 
       <!-- OVERVIEW -->
-      <section class="view view-overview active" data-view="overview">
+      <!-- MI RACHA (inicio) -->
+      <section class="view view-racha active" data-view="racha">
+        <h2 class="view-title">Mi racha</h2>
+        <div id="racha-error" class="error" hidden></div>
+        <div id="racha-banner" class="racha-banner" hidden>
+          <span id="racha-banner-text"></span>
+          <button type="button" class="primary sm" id="racha-banner-go">Registrar mi día</button>
+        </div>
+
+        <div class="racha-grid">
+          <article class="streak-hero" id="streak-hero">
+            <div class="sh-top">
+              <div class="sh-flame" aria-hidden="true"><svg class="r-ico r-ico--xl" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2 -2.96 0 -7 -1 -8c0 3.038 -1.773 4.741 -3 6c-1.226 1.26 -2 3.24 -2 5a6 6 0 1 0 12 0c0 -1.532 -1.056 -3.94 -2 -5c-1.786 3 -2.791 3 -4 2z" /></svg></div>
+              <div class="sh-count"><span id="r-streak" class="sh-num">0</span><span id="r-streak-unit" class="sh-unit">días de racha</span></div>
+            </div>
+            <p id="r-streak-msg" class="sh-msg"></p>
+            <div id="r-week" class="week-strip"></div>
+            <div class="sh-foot"><span id="r-best" class="muted"></span><button type="button" class="primary" id="r-cta">Registrar mi día</button></div>
+          </article>
+
+          <div class="racha-side">
+            <article class="r-card">
+              <div class="r-card-head"><h3>Meta de hoy</h3><div class="goal-pick" id="r-goal-pick"></div></div>
+              <div class="goal-line"><span id="r-goal-xp" class="goal-xp">0</span><span class="muted">/ <span id="r-goal-total">40</span> XP</span></div>
+              <div class="funnel-bar"><div class="funnel-fill" id="r-goal-fill" style="width:0%"></div></div>
+              <p id="r-goal-hint" class="r-hint"></p>
+            </article>
+            <article class="r-card">
+              <div class="r-card-head"><h3>Nivel</h3><span class="muted r-sub"><span id="r-xp-total">0</span> XP en total · <span id="r-xp-week">0</span> esta semana</span></div>
+              <div class="goal-line"><span id="r-level" class="goal-xp">1</span><span class="muted" id="r-level-hint"></span></div>
+              <div class="funnel-bar"><div class="funnel-fill" id="r-level-fill" style="width:0%"></div></div>
+            </article>
+            <article class="r-card">
+              <div class="r-card-head"><h3>Protectores de racha</h3><div class="fz-row" id="r-freezes"></div></div>
+              <p id="r-freeze-hint" class="r-hint"></p>
+            </article>
+          </div>
+        </div>
+
+        <div class="tab-bar" role="tablist" aria-label="Secciones de Mi racha">
+          <button type="button" class="tab-btn active" data-rtab="liga" role="tab" aria-selected="true">Liga</button>
+          <button type="button" class="tab-btn" data-rtab="logros" role="tab" aria-selected="false">Logros</button>
+          <button type="button" class="tab-btn" data-rtab="latam" role="tab" aria-selected="false">Top LATAM</button>
+          <button type="button" class="tab-btn" data-rtab="xp" role="tab" aria-selected="false">Cómo ganar XP</button>
+        </div>
+
+        <div data-rpanel="liga">
+          <article class="panel">
+            <header class="panel-head"><h3 id="r-tier-name">Liga</h3><span class="muted r-sub" id="r-tier-ends"></span></header>
+            <div class="ladder" id="r-ladder" aria-hidden="true"></div>
+            <p class="r-hint" id="r-league-rule"></p>
+            <p class="r-hint r-hint--gold" id="r-league-gap"></p>
+            <ol id="r-league-list" class="lg-list"></ol>
+          </article>
+        </div>
+
+        <div data-rpanel="logros" hidden>
+          <article class="panel">
+            <header class="panel-head"><h3>Logros</h3><span class="muted r-sub" id="r-ach-count"></span></header>
+            <div id="r-ach" class="ach-grid"></div>
+          </article>
+        </div>
+
+        <div data-rpanel="latam" hidden>
+          <p class="hint r-hint-top">Ranking de todos los sistemas del mes en curso. Visible para todos.</p>
+          <div class="grid-2">
+            <article class="panel">
+              <header class="panel-head"><h3>Top 10 · Profesionales firmados</h3></header>
+              <ol id="latam-signs" class="lg-list"></ol>
+            </article>
+            <article class="panel">
+              <header class="panel-head"><h3>Top 10 · Shows B.I.T</h3></header>
+              <ol id="latam-bit" class="lg-list"></ol>
+            </article>
+          </div>
+        </div>
+
+        <div data-rpanel="xp" hidden>
+          <article class="panel">
+            <header class="panel-head"><h3>Qué es el XP</h3><button type="button" class="ghost-btn" id="r-how-intro">Ver la guía rápida</button></header>
+            <p class="how-p">El XP son los puntos que ganas por avanzar. Sirven para tres cosas: subir de <strong>nivel</strong>, cumplir tu <strong>meta diaria</strong> y competir en tu <strong>liga semanal</strong>.</p>
+            <div class="table-wrap"><table class="table">
+              <thead><tr><th>Cómo se gana</th><th>XP</th><th>Cuántas veces</th></tr></thead>
+              <tbody id="how-sources"></tbody>
+            </table></div>
+          </article>
+          <div class="grid-2">
+            <article class="panel">
+              <header class="panel-head"><h3>Tu racha</h3></header>
+              <ul class="how-list">
+                <li>Un día cuenta si <strong>registras tu actividad</strong> en Mensajes <strong>o</strong> llegas a tu <strong>meta diaria de XP</strong>.</li>
+                <li>Cada <strong>7 días seguidos</strong> ganas un <strong>protector</strong> (máximo 2). Si faltas un día, se usa solo y tu racha sigue.</li>
+                <li>Si faltas más días de los que cubren tus protectores, la racha vuelve a cero. Tu mejor racha se guarda.</li>
+                <li>Los días terminan a la medianoche de la hora de tu país.</li>
+              </ul>
+            </article>
+            <article class="panel">
+              <header class="panel-head"><h3>Tu meta diaria</h3></header>
+              <ul class="how-list">
+                <li>Eliges cuántos XP quieres sumar al día: <strong>20</strong> (casual), <strong>40</strong> (regular) u <strong>80</strong> (intenso).</li>
+                <li>Al cumplirla ganas un bono de <strong>+20 XP</strong> y ese día cuenta para tu racha, aunque no hayas registrado tu actividad.</li>
+                <li>Puedes cambiar la meta cuando quieras desde la tarjeta «Meta de hoy».</li>
+              </ul>
+            </article>
+          </div>
+          <div class="grid-2">
+            <article class="panel">
+              <header class="panel-head"><h3>Niveles</h3></header>
+              <div class="table-wrap"><table class="table"><thead><tr><th>Nivel</th><th>XP necesarios</th></tr></thead><tbody id="how-levels"></tbody></table></div>
+            </article>
+            <article class="panel">
+              <header class="panel-head"><h3>Ligas</h3></header>
+              <ul class="how-list">
+                <li>Cada semana (lunes a domingo) compites con hasta 30 personas de tu sistema y de tu mismo nivel.</li>
+                <li>Los mejores <strong>suben de liga</strong> y los últimos <strong>bajan</strong>. Con menos de 5 personas no hay ascensos ni descensos.</li>
+                <li>Las ligas, de menor a mayor: <span id="how-tiers" class="how-tiers"></span></li>
+              </ul>
+            </article>
+          </div>
+        </div>
+
+        <article class="panel" id="r-push-panel">
+          <header class="panel-head"><h3>Avisos para no perder tu racha</h3></header>
+          <div id="r-push"></div>
+        </article>
+      </section>
+
+      <section class="view view-overview" data-view="overview">
         <h2 class="view-title">Resumen del mes</h2>
         <div class="kpi-grid">
           <article class="kpi">
@@ -683,61 +815,8 @@
       </section>
 
       <!-- TOP LATAM -->
-      <section class="view" data-view="latam">
-        <h2 class="view-title">Top LATAM 🌎</h2>
-        <p class="hint" style="margin: 0 0 18px;">Ranking cross-system del mes en curso. Visible para todos los roles.</p>
-        <div class="grid-2">
-          <article class="panel">
-            <header class="panel-head"><h3>🏆 Top 10 — Profesionales Firmados</h3></header>
-            <ol id="latam-signs" class="rank-list"></ol>
-          </article>
-          <article class="panel">
-            <header class="panel-head"><h3>🎟️ Top 10 — Shows B.I.T</h3></header>
-            <ol id="latam-bit" class="rank-list"></ol>
-          </article>
-        </div>
-      </section>
 
       <!-- PROFILE -->
-      <section class="view" data-view="logros">
-        <h2 class="view-title">Tus logros</h2>
-
-        <div class="kpi-grid">
-          <article class="kpi kpi--warning">
-            <div class="overline overline--warning">🔥 Racha actual</div>
-            <div class="kpi-label">Días consecutivos</div>
-            <div class="kpi-value kpi-value--warning" id="g-streak">0</div>
-            <div class="kpi-sub" id="g-streak-msg">Sigue así 💪</div>
-          </article>
-          <article class="kpi">
-            <div class="overline">⭐ Mejor racha</div>
-            <div class="kpi-label">Récord personal</div>
-            <div class="kpi-value" id="g-longest">0</div>
-          </article>
-          <article class="kpi kpi--accent">
-            <div class="overline">XP Total</div>
-            <div class="kpi-label">Puntos de experiencia acumulados</div>
-            <div class="kpi-value kpi-value--accent" id="g-xp">0</div>
-          </article>
-        </div>
-
-        <article class="panel">
-          <header class="panel-head"><h3>Logros desbloqueables</h3></header>
-          <div id="g-achievements" class="achievement-grid"></div>
-        </article>
-
-        <div class="grid-2">
-          <article class="panel">
-            <header class="panel-head"><h3>Top de tu mesa esta semana</h3></header>
-            <ol id="rank-week" class="rank-list"></ol>
-            <div class="hint">Se reinicia cada lunes — todos arrancan parejo.</div>
-          </article>
-          <article class="panel">
-            <header class="panel-head"><h3>Top del módulo este mes</h3></header>
-            <ol id="rank-month" class="rank-list"></ol>
-          </article>
-        </div>
-      </section>
 
       <section class="view" data-view="profile">
         <h2 class="view-title">Mi Perfil</h2>
@@ -802,9 +881,12 @@
     </div>
   </div>
 
+  <div id="celebrate" class="celebrate" hidden aria-live="polite"></div>
+
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script src="/scanner/assets/zxing.min.js"></script>
   <script src="config.js"></script>
   <script src="assets/app.js"></script>
+  <script src="assets/racha.js"></script>
 </body>
 </html>

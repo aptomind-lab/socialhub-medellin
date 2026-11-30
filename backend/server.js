@@ -68,6 +68,7 @@ app.use('/api/rankings', require('./routes/rankings'));
 app.use('/api/systems', require('./routes/systems'));
 app.use('/api/promotions', require('./routes/promotions'));
 app.use('/api/seguimiento', require('./routes/seguimiento'));
+app.use('/api/push', require('./routes/push'));
 
 app.get('/g/:token', (req, res) => {
   const db = require('./db');
@@ -136,6 +137,10 @@ setInterval(runColorScheduler, 60 * 60 * 1000);
 // Seguimiento: envía cada minuto los toques programados que ya vencieron.
 try { require('./utils/seguimiento').startScheduler(); }
 catch (e) { console.error('[seguimiento] no pudo iniciar el scheduler:', e.message); }
+
+// Juego: recordatorios de racha, avisos de liga y cierre semanal de ligas.
+try { require('./utils/gam_push').startScheduler(); }
+catch (e) { console.error('[avisos] no pudo iniciar el programador:', e.message); }
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {

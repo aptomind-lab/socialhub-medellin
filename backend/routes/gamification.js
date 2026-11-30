@@ -1,23 +1,27 @@
-// Endpoints de gamificación.
+// Endpoints de gamificación: "Mi racha" (racha, meta diaria, nivel, logros), liga semanal y preferencias de la meta.
 const express = require('express');
 const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const gam = require('../utils/gamification');
+const league = require('../utils/league');
 
 const router = express.Router();
 
-// Resumen del usuario actual: streak, XP, logros desbloqueados + catálogo.
+// Resumen completo del usuario actual.
 router.get('/me', requireAuth, (req, res) => {
-  const streak = gam.getStreak(req.user.id);
-  const xpTotal = gam.totalXp(req.user.id);
-  const unlocked = gam.getAchievements(req.user.id);
-  const unlockedKeys = new Set(unlocked.map((a) => a.achievement_key));
-  const catalog = gam.ACHIEVEMENTS.map((a) => ({
-    ...a,
-    unlocked: unlockedKeys.has(a.key),
-    unlocked_at: unlocked.find((u) => u.achievement_key === a.key)?.unlocked_at || null,
-  }));
-  res.json({ streak, xp_total: xpTotal, achievements: catalog, xp_actions: gam.XP });
+  res.json(gam.summary(req.user.id));
+});
+
+// Liga semanal: tu grupo, tu puesto y las zonas de ascenso/descenso.
+router.get('/league', requireAuth, (req, res) => {
+  res.json(league.getLeague(req.user.id));
+});
+
+// Meta diaria de XP: 20 (casual), 40 (regular) u 80 (intenso).
+router.put('/goal', requireAuth, (req, res) => {
+  const goal = parseInt(req.body && req.body.goal_xp, 10);
+  if (!gam.setGoal(req.user.id, goal)) return res.status(400).json({ error: `La meta debe ser ${gam.GOAL_OPTIONS.join(', ')} XP` });
+  res.json({ ok: true, goal: gam.goalInfo(req.user.id) });
 });
 
 // Top 3 mesa esta semana — visible para integrantes de la mesa + niveles superiores.
