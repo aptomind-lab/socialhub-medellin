@@ -131,7 +131,7 @@
     const T = l.tiers;
     $('r-tier-name').textContent = `Liga ${l.tier_name}`;
     $('r-tier-ends').textContent = l.ends_in_hours >= 24 ? `Cierra en ${Math.floor(l.ends_in_hours / 24)} d ${l.ends_in_hours % 24} h` : `Cierra en ${l.ends_in_hours} h`;
-    $('r-ladder').innerHTML = T.map((name, i) => `<div class="lad${i === l.tier ? ' on' : ''}${i < l.tier ? ' past' : ''}" style="--s:${22 + i * 8}px"><span class="lad-gem"></span><span class="lad-name">${esc(name)}</span></div>`).join('');
+    $('r-ladder').innerHTML = T.map((name, i) => `<div class="lad${i === l.tier ? ' on' : ''}${i < l.tier ? ' past' : ''}" style="--s:${20 + i * 4}px" title="${esc(name)}"><span class="lad-gem"></span><span class="lad-name">${esc(name)}</span></div>`).join('');
     const z = l.zones;
     $('r-league-rule').textContent = z.up
       ? `Los ${z.up} primeros suben a ${l.next_tier_name || 'la cima'} y los ${z.down} últimos bajan. Se reinicia cada lunes.`

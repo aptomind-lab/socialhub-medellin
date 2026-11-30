@@ -6,7 +6,7 @@ const B = require('./brand');
 const { localDate } = require('./tz');
 const gam = require('./gamification');
 
-const TIERS = ['Bronce', 'Plata', 'Oro', 'Zafiro', 'Obsidiana'];
+const TIERS = ['Bronce', 'Plata', 'Oro', 'Platino', 'Zafiro', 'Rubí', 'Esmeralda', 'Diamante', 'Diamante Azul', 'Diamante Negro'];
 const COHORT_SIZE = 30;
 const MIN_FOR_MOVES = 5;
 

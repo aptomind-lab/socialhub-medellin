@@ -1511,12 +1511,12 @@ body.module-gate-open #app-screen .view {
 .fz.on { color: var(--positive-strong); opacity: 1; }
 
 /* Liga */
-.ladder { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-2) var(--space-2); margin-bottom: var(--space-3); }
-.lad { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); flex: 1; }
+.ladder { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-2); padding: var(--space-4) var(--space-2) var(--space-2); margin-bottom: var(--space-3); }
+.lad { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; }
 .lad-gem { width: calc(var(--s) * 0.7); height: calc(var(--s) * 0.7); transform: rotate(45deg); border: 1.5px solid var(--ink-muted); border-radius: 2px; opacity: 0.45; }
 .lad.past .lad-gem { background: rgba(201, 162, 74, 0.3); border-color: var(--accent); opacity: 0.8; }
 .lad.on .lad-gem { background: var(--accent); border-color: var(--accent); opacity: 1; }
-.lad-name { font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.06em; color: var(--ink-muted); text-transform: uppercase; }
+.lad-name { font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.04em; color: var(--ink-muted); text-transform: uppercase; text-align: center; line-height: 1.25; max-width: 84px; }
 .lad.on .lad-name { color: var(--accent-strong); }
 .lg-list { list-style: none; margin: var(--space-4) 0 0; padding: 0; }
 .lg-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 18px auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--border-soft); font-size: var(--text-sm); }
@@ -1606,4 +1606,12 @@ body.cel-open { overflow: hidden; }
   .ach-grid { grid-template-columns: 1fr 1fr; }
   .tab-bar { display: flex; overflow-x: auto; max-width: 100%; }
   .tab-btn { white-space: nowrap; }
+}
+/* Con 10 ligas, en pantallas angostas solo se escribe el nombre de la liga actual. */
+@media (max-width: 760px) {
+  .ladder { padding-bottom: var(--space-6); }
+  .lad { position: relative; }
+  .lad-gem { width: calc(var(--s) * 0.38); height: calc(var(--s) * 0.38); }
+  .lad:not(.on) .lad-name { display: none; }
+  .lad.on .lad-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap; margin-top: var(--space-2); }
 }
