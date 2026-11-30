@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0B1B2B" />
   <title>Metanoia — Dashboard</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B1B2B'/%3E%3Cpolygon points='32,14 50,32 32,50 14,32' fill='%23C9A24A'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B1B2B'/%3E%3Cpath d='M32 10 54 32 32 54 10 32Z' fill='none' stroke='%23C9A24A' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M32 22 42 32 32 42 22 32Z' fill='%23C9A24A'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Syne:wght@600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="assets/styles.css" />
 </head>
 <body>
@@ -17,8 +17,7 @@
   <section id="login-screen" class="screen active">
     <div class="login-wrap">
       <div class="brand-row">
-        <span class="mark">◆</span>
-        <span class="name">Metanoia</span>
+        <span class="name" role="img" aria-label="metanoia">metano<span class="i" aria-hidden="true">ı</span>a</span>
       </div>
       <div class="login-card">
         <h1>Iniciar sesión</h1>
@@ -33,12 +32,30 @@
         <a href="#" id="forgot-link" class="text-link">¿Olvidaste tu contraseña?</a>
       </div>
     </div>
+
+    <aside class="login-aside" aria-label="Qué significa metanoia">
+      <svg class="login-art" viewBox="0 0 400 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+        <defs><pattern id="lattice" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M16 0 32 16 16 32 0 16Z" fill="none" stroke="rgba(255,255,255,0.05)"/></pattern></defs>
+        <rect width="400" height="600" fill="url(#lattice)"/>
+        <line x1="24" y1="516" x2="388" y2="516" stroke="rgba(201,162,74,0.32)"/>
+        <path class="d d1" d="M62 458 120 516 62 574 4 516Z" fill="none" stroke="#C9A24A" stroke-width="1.4"/>
+        <path class="d d2" d="M152 468 200 516 152 564 104 516Z" fill="none" stroke="#C9A24A" stroke-width="1.4"/>
+        <path class="d d3" d="M232 480 268 516 232 552 196 516Z" fill="#C9A24A" fill-opacity="0.85"/>
+        <path class="d d4" d="M298 490 324 516 298 542 272 516Z" fill="#C9A24A"/>
+        <path class="d d5" d="M352 498 370 516 352 534 334 516Z" fill="#46B0A8"/>
+      </svg>
+      <div class="login-def">
+        <div class="def-head"><span class="def-word">metanoia</span><span class="def-phon">/me·ta·noi·a/ · s. f.</span></div>
+        <p class="def-ety">Del griego <i>metá</i> («más allá», «cambio») y <i>nous</i> («mente»).</p>
+        <p class="def-text">Transformación profunda de la mente: el momento en que cambias tu forma de pensar, de ver y de interpretar la realidad, y con ella, tus decisiones.</p>
+      </div>
+    </aside>
   </section>
 
   <!-- FORGOT PASSWORD -->
   <section id="forgot-screen" class="screen">
     <div class="login-wrap">
-      <div class="brand-row"><span class="mark">◆</span><span class="name">Metanoia</span></div>
+      <div class="brand-row"><span class="name" role="img" aria-label="metanoia">metano<span class="i" aria-hidden="true">ı</span>a</span></div>
       <div class="login-card">
         <h1>Recupera tu contraseña</h1>
         <p class="legal" style="margin: 0 0 18px;">Ingresa tu ID de distribuidor. Te enviaremos al correo registrado un enlace válido por 24 horas para crear una nueva contraseña.</p>
@@ -56,7 +73,7 @@
   <!-- RESET PASSWORD (token desde hash) -->
   <section id="reset-screen" class="screen">
     <div class="login-wrap">
-      <div class="brand-row"><span class="mark">◆</span><span class="name">Metanoia</span></div>
+      <div class="brand-row"><span class="name" role="img" aria-label="metanoia">metano<span class="i" aria-hidden="true">ı</span>a</span></div>
       <div class="login-card">
         <h1>Establece tu contraseña</h1>
         <form id="reset-form">
@@ -75,8 +92,7 @@
   <section id="onboarding-screen" class="screen">
     <div class="login-wrap">
       <div class="brand-row">
-        <span class="mark">◆</span>
-        <span class="name">Metanoia</span>
+        <span class="name" role="img" aria-label="metanoia">metano<span class="i" aria-hidden="true">ı</span>a</span>
       </div>
       <div class="login-card">
         <h1>Completa tu perfil</h1>
@@ -140,8 +156,7 @@
     </div>
     <aside class="sidebar">
       <div class="brand-row">
-        <span class="mark">◆</span>
-        <span class="name">Metanoia</span>
+        <span class="name" role="img" aria-label="metanoia">metano<span class="i" aria-hidden="true">ı</span>a</span>
       </div>
       <div class="me-card">
         <div class="me-name" id="me-name">—</div>
@@ -149,30 +164,30 @@
         <div class="me-scope" id="me-scope"></div>
       </div>
       <nav class="nav">
-        <a class="nav-item" data-view="promociones"><span class="nav-icon">🏆</span>Promociones</a>
-        <a class="nav-item active" data-view="overview">Resumen</a>
-        <a class="nav-item" data-view="alerts">Alertas <span class="nav-badge" id="alerts-badge" hidden>0</span></a>
-        <a class="nav-item" data-view="comparison">Comparación</a>
-        <a class="nav-item" data-view="funnel">Embudo</a>
-        <a class="nav-item" data-view="team">Mi equipo</a>
-        <a class="nav-item" data-view="wg">Working Group</a>
-        <a class="nav-item" data-view="scanner" data-roles="lider_supremo,system_leader,module_leader,productive_leader">Scanner</a>
-        <a class="nav-item" data-view="modules" data-roles="lider_supremo,system_leader">Módulos</a>
-        <a class="nav-item" data-view="users">Usuarios</a>
-        <a class="nav-item" data-view="guests">Invitados</a>
-        <a class="nav-item" data-view="messages">Mensajes</a>
-        <a class="nav-item" data-view="events" data-roles="lider_supremo,system_leader,module_leader">Eventos</a>
-        <a class="nav-item" data-view="seguimiento" data-roles="lider_supremo,system_leader,module_leader">Seguimiento</a>
-        <a class="nav-item" data-view="latam"><span class="nav-icon">🌎</span>Top LATAM</a>
-        <a class="nav-item" data-view="logros"><span class="nav-icon">🔥</span>Logros</a>
-        <a class="nav-item" data-view="profile">Mi Perfil</a>
+        <a class="nav-item" data-view="promociones"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21l8 0" /><path d="M12 17l0 4" /><path d="M7 4l10 0" /><path d="M17 4v8a5 5 0 0 1 -10 0v-8" /><path d="M5 9m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M19 9m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /></svg><span class="nav-label">Promociones</span></a>
+        <a class="nav-item active" data-view="overview"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /></svg><span class="nav-label">Resumen</span></a>
+        <a class="nav-item" data-view="alerts"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6" /><path d="M9 17v1a3 3 0 0 0 6 0v-1" /></svg><span class="nav-label">Alertas</span><span class="nav-badge" id="alerts-badge" hidden>0</span></a>
+        <a class="nav-item" data-view="comparison"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20l10 0" /><path d="M6 6l6 -1l6 1" /><path d="M12 3l0 17" /><path d="M9 12l-3 -6l-3 6a3 3 0 0 0 6 0" /><path d="M21 12l-3 -6l-3 6a3 3 0 0 0 6 0" /></svg><span class="nav-label">Comparación</span></a>
+        <a class="nav-item" data-view="funnel"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z" /></svg><span class="nav-label">Embudo</span></a>
+        <a class="nav-item" data-view="team"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M8 21v-1a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v1" /><path d="M15 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M17 10h2a2 2 0 0 1 2 2v1" /><path d="M5 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M3 13v-1a2 2 0 0 1 2 -2h2" /></svg><span class="nav-label">Mi equipo</span></a>
+        <a class="nav-item" data-view="wg"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 19a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M18 5a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M10 5a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M6 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M18 19a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M14 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M22 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M6 12h4" /><path d="M14 12h4" /><path d="M15 7l-2 3" /><path d="M9 7l2 3" /><path d="M11 14l-2 3" /><path d="M13 14l2 3" /></svg><span class="nav-label">Working Group</span></a>
+        <a class="nav-item" data-view="scanner" data-roles="lider_supremo,system_leader,module_leader,productive_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v-1a2 2 0 0 1 2 -2h2" /><path d="M4 17v1a2 2 0 0 0 2 2h2" /><path d="M16 4h2a2 2 0 0 1 2 2v1" /><path d="M16 20h2a2 2 0 0 0 2 -2v-1" /><path d="M5 12l14 0" /></svg><span class="nav-label">Scanner</span></a>
+        <a class="nav-item" data-view="modules" data-roles="lider_supremo,system_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /></svg><span class="nav-label">Módulos</span></a>
+        <a class="nav-item" data-view="users"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" /><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /><path d="M21 21v-2a4 4 0 0 0 -3 -3.85" /></svg><span class="nav-label">Usuarios</span></a>
+        <a class="nav-item" data-view="guests"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" /><path d="M16 19h6" /><path d="M19 16v6" /><path d="M6 21v-2a4 4 0 0 1 4 -4h4" /></svg><span class="nav-label">Invitados</span></a>
+        <a class="nav-item" data-view="messages"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1" /></svg><span class="nav-label">Mensajes</span></a>
+        <a class="nav-item" data-view="events" data-roles="lider_supremo,system_leader,module_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" /><path d="M16 3l0 4" /><path d="M8 3l0 4" /><path d="M4 11l16 0" /><path d="M8 15h2v2h-2z" /></svg><span class="nav-label">Eventos</span></a>
+        <a class="nav-item" data-view="seguimiento" data-roles="lider_supremo,system_leader,module_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v7.5" /><path d="M3 6l9 6l9 -6" /><path d="M15 18h6" /><path d="M18 15l3 3l-3 3" /></svg><span class="nav-label">Seguimiento</span></a>
+        <a class="nav-item" data-view="latam"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M3.6 9h16.8" /><path d="M3.6 15h16.8" /><path d="M11.5 3a17 17 0 0 0 0 18" /><path d="M12.5 3a17 17 0 0 1 0 18" /></svg><span class="nav-label">Top LATAM</span></a>
+        <a class="nav-item" data-view="logros"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0" /><path d="M12 15l3.4 5.89l1.598 -3.233l3.598 .232l-3.4 -5.889" /><path d="M6.802 12l-3.4 5.89l3.598 -.233l1.598 3.232l3.4 -5.889" /></svg><span class="nav-label">Logros</span></a>
+        <a class="nav-item" data-view="profile"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 10m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" /><path d="M6.168 18.849a4 4 0 0 1 3.832 -2.849h4a4 4 0 0 1 3.834 2.855" /></svg><span class="nav-label">Mi Perfil</span></a>
       </nav>
       <button id="logout-btn" class="ghost-btn">Cerrar sesión</button>
     </aside>
 
     <main class="content">
       <header class="topbar">
-        <button id="menu-toggle" class="menu-toggle" aria-label="Abrir menú">☰</button>
+        <button id="menu-toggle" class="menu-toggle" aria-label="Abrir menú"><svg class="menu-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l16 0" /><path d="M4 12l16 0" /><path d="M4 18l16 0" /></svg></button>
         <div class="filters">
           <div class="filter" id="filter-module-wrap">
             <label>Módulo</label>
@@ -284,7 +299,7 @@
         <div class="alert-grid">
           <article class="alert-block" data-bucket="no_messages_48h">
             <header class="alert-block-head">
-              <span class="alert-icon alert-icon--accent">◷</span>
+              <span class="alert-icon alert-icon--accent"><svg class="alert-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /><path d="M12 7v5l3 3" /></svg></span>
               <div>
                 <h3>Sin mensajes en 48h</h3>
                 <p>Profesionales Activos que no actualizan su registro de mensajes</p>
@@ -295,7 +310,7 @@
           </article>
           <article class="alert-block" data-bucket="near_two_weeks_bit">
             <header class="alert-block-head">
-              <span class="alert-icon alert-icon--warning">⌛</span>
+              <span class="alert-icon alert-icon--warning"><svg class="alert-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 7h11" /><path d="M6.5 17h11" /><path d="M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1z" /><path d="M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1z" /></svg></span>
               <div>
                 <h3>Cerca de 2 semanas desde B.I.T</h3>
                 <p>Seguimientos en ventana final (11–16 días) sin firmar</p>
@@ -306,7 +321,7 @@
           </article>
           <article class="alert-block" data-bucket="two_weeks_wg">
             <header class="alert-block-head">
-              <span class="alert-icon alert-icon--positive">✦</span>
+              <span class="alert-icon alert-icon--positive"><svg class="alert-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z" /></svg></span>
               <div>
                 <h3>2 semanas de WG consecutivas</h3>
                 <p>Alta probabilidad de firma — destacar y dar empuje final</p>

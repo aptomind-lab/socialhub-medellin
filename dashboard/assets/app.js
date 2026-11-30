@@ -887,8 +887,8 @@
       data: {
         labels: rows.map((r) => (r.day || r.month || '').slice(8) || (r.day || r.month)),
         datasets: [
-          { label: 'Invitados', data: rows.map((r) => r.guests), borderColor: '#46B0A8', backgroundColor: 'rgba(70, 176, 168, 0.10)', tension: 0.3, fill: true, borderWidth: 2 },
-          { label: 'Firmados', data: rows.map((r) => r.signed), borderColor: '#D9B871', backgroundColor: 'rgba(217, 184, 113, 0.10)', tension: 0.3, fill: true, borderWidth: 2 },
+          { label: 'Invitados', data: rows.map((r) => r.guests), borderColor: '#46B0A8', backgroundColor: 'rgba(70, 176, 168, 0.08)', tension: 0.2, fill: true, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4 },
+          { label: 'Firmados', data: rows.map((r) => r.signed), borderColor: '#D9B871', backgroundColor: 'rgba(217, 184, 113, 0.08)', tension: 0.2, fill: true, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4 },
         ],
       },
       options: chartOpts(),
@@ -902,8 +902,8 @@
       data: {
         labels: rows.map((r) => `M${r.number}`),
         datasets: [
-          { label: 'Invitados', data: rows.map((r) => r.total_guests), backgroundColor: 'rgba(70, 176, 168, 0.7)', borderRadius: 6 },
-          { label: 'Firmados', data: rows.map((r) => r.total_signed), backgroundColor: 'rgba(217, 184, 113, 0.85)', borderRadius: 6 },
+          { label: 'Invitados', data: rows.map((r) => r.total_guests), backgroundColor: 'rgba(70, 176, 168, 0.7)', borderRadius: 2 },
+          { label: 'Firmados', data: rows.map((r) => r.total_signed), backgroundColor: 'rgba(217, 184, 113, 0.85)', borderRadius: 2 },
         ],
       },
       options: chartOpts(),
@@ -912,10 +912,10 @@
   function chartOpts() {
     return {
       responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: '#E8DFC9', font: { family: 'Jost', size: 12 } } } },
+      plugins: { legend: { labels: { color: '#E8DFC9', font: { family: 'Geist', size: 12 }, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'rectRot' } } },
       scales: {
-        x: { ticks: { color: '#8FA3B8' }, grid: { color: 'rgba(245,239,226,0.05)' } },
-        y: { ticks: { color: '#8FA3B8' }, grid: { color: 'rgba(245,239,226,0.05)' }, beginAtZero: true },
+        x: { ticks: { color: '#8FA3B8', font: { family: 'Geist Mono', size: 11 } }, grid: { color: 'rgba(245,239,226,0.04)' }, border: { color: 'rgba(245,239,226,0.14)' } },
+        y: { ticks: { color: '#8FA3B8', font: { family: 'Geist Mono', size: 11 } }, grid: { color: 'rgba(245,239,226,0.04)' }, border: { display: false }, beginAtZero: true },
       },
     };
   }
