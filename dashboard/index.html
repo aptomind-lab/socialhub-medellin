@@ -175,6 +175,7 @@
         <a class="nav-item" data-view="funnel"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z" /></svg><span class="nav-label">Embudo</span></a>
         <a class="nav-item" data-view="team"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M8 21v-1a2 2 0 0 1 2 -2h4a2 2 0 0 1 2 2v1" /><path d="M15 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M17 10h2a2 2 0 0 1 2 2v1" /><path d="M5 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M3 13v-1a2 2 0 0 1 2 -2h2" /></svg><span class="nav-label">Mi equipo</span></a>
         <a class="nav-item" data-view="genealogia"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M7 14a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M21 14a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M14 18a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" /><path d="M12 8v8" /><path d="M6.316 12.496l4.368 -4.992" /><path d="M17.684 12.496l-4.366 -4.99" /></svg><span class="nav-label">Genealogía</span></a>
+        <a class="nav-item" data-view="distribucion"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5l0 9l-8 4.5l-8 -4.5l0 -9l8 -4.5" /><path d="M12 12l8 -4.5" /><path d="M12 12l0 9" /><path d="M12 12l-8 -4.5" /></svg><span class="nav-label">Distribución</span></a>
         <a class="nav-item" data-view="scanner" data-roles="lider_supremo,system_leader,module_leader,productive_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7v-1a2 2 0 0 1 2 -2h2" /><path d="M4 17v1a2 2 0 0 0 2 2h2" /><path d="M16 4h2a2 2 0 0 1 2 2v1" /><path d="M16 20h2a2 2 0 0 0 2 -2v-1" /><path d="M5 12l14 0" /></svg><span class="nav-label">Scanner</span></a>
         <a class="nav-item" data-view="modules" data-roles="lider_supremo,system_leader"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 4m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M4 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /><path d="M14 14m0 1a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1z" /></svg><span class="nav-label">Módulos</span></a>
         <a class="nav-item" data-view="users"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" /><path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /><path d="M21 21v-2a4 4 0 0 0 -3 -3.85" /></svg><span class="nav-label">Usuarios</span></a>
@@ -715,6 +716,11 @@
       </section>
 
       <!-- GENEALOGÍA -->
+      <section class="view" data-view="distribucion">
+        <h2 class="view-title">Distribución</h2>
+        <div id="ds-root"></div>
+      </section>
+
       <section class="view" data-view="genealogia">
         <h2 class="view-title">Genealogía</h2>
         <div id="gn-root"></div>
@@ -865,5 +871,6 @@
   <script src="assets/racha.js"></script>
   <script src="assets/sysadmin.js"></script>
   <script src="assets/genealogia.js"></script>
+  <script src="assets/distribucion.js"></script>
 </body>
 </html>

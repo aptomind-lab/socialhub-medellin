@@ -212,6 +212,7 @@
     if (v === 'racha')      { if (window.MXRacha) window.MXRacha.load(); }
     if (v === 'sysadmin')   { if (window.MXAdmin) window.MXAdmin.load(); }
     if (v === 'genealogia') { if (window.MXGen) window.MXGen.load(); }
+    if (v === 'distribucion') { if (window.MXDist) window.MXDist.load(); }
     if (v === 'promociones') loadPromotions();
   }
 

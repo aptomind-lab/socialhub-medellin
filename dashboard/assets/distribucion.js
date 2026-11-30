@@ -1,0 +1,302 @@
+// "Distribución": CRM de clientes de producto. Guarda a cada cliente y lo que compró, programa los toques ideales
+// (día 1, 3, 7, 15 y 25 desde que le llega el producto), muestra las cifras del equipo de la genealogía y calcula
+// un aproximado del BV mensual si todo el equipo diera el seguimiento ideal. Usa el puente window.MX de app.js.
+(function () {
+  const MX = window.MX;
+  if (!MX) return;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (n, d = 0) => Number(n || 0).toLocaleString('es', { maximumFractionDigits: d });
+  const bvf = (n) => `${num(n, 1)} BV`;
+
+  const TABS = [['hoy', 'Hoy'], ['clientes', 'Clientes'], ['equipo', 'Equipo'], ['proyeccion', 'Proyección'], ['catalogo', 'Catálogo']];
+  const CALLING = { CO: '57', MX: '52', US: '1', CA: '1' };
+  const state = { tab: 'hoy', today: null, customers: null, q: '', overview: null, proj: null, rates: { ideal: null, baseline: null }, catalog: null, openCustomer: null };
+
+  const fmtDate = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '') : '—');
+  const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const todayLocal = () => (state.today && state.today.today) || new Date().toISOString().slice(0, 10);
+  const toast = (m) => { const el = document.createElement('div'); el.className = 'ds-toast'; el.textContent = m; document.body.appendChild(el); setTimeout(() => el.remove(), 2200); };
+
+  // ───────────── Pantalla ─────────────
+  async function load() {
+    const root = $('ds-root'); if (!root) return;
+    if (!root.firstChild || !$('ds-body')) {
+      root.innerHTML = `<div class="tab-bar ds-tabs" role="tablist">${TABS.map(([k, l]) => `<button type="button" class="tab-btn${state.tab === k ? ' active' : ''}" data-ds-tab="${k}" role="tab">${l}</button>`).join('')}</div><div id="ds-body"></div>`;
+    }
+    await show(state.tab);
+  }
+  async function show(tab) {
+    state.tab = tab;
+    document.querySelectorAll('[data-ds-tab]').forEach((b) => { b.classList.toggle('active', b.dataset.dsTab === tab); b.setAttribute('aria-selected', b.dataset.dsTab === tab); });
+    const body = $('ds-body'); body.innerHTML = '<p class="muted">Cargando…</p>';
+    try {
+      if (tab === 'hoy') { state.today = await MX.api('/api/distribution/today'); body.innerHTML = viewToday(state.today); }
+      if (tab === 'clientes') { state.customers = (await MX.api(`/api/distribution/customers?q=${encodeURIComponent(state.q)}`)).customers; body.innerHTML = viewCustomers(); }
+      if (tab === 'equipo') { state.overview = await MX.api('/api/distribution/overview'); body.innerHTML = viewTeam(state.overview); }
+      if (tab === 'proyeccion') { await loadProjection(); }
+      if (tab === 'catalogo') { state.catalog = await MX.api('/api/distribution/catalog'); body.innerHTML = viewCatalog(state.catalog); }
+    } catch (err) { body.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+
+  // ───────────── Hoy ─────────────
+  function waLink(t) {
+    const digits = String(t.phone || '').replace(/\D/g, ''); if (digits.length < 7) return null;
+    const full = digits.length <= 10 ? `${CALLING[t.market] || ''}${digits}` : digits;
+    return `https://wa.me/${full}?text=${encodeURIComponent(t.message)}`;
+  }
+  function touchCard(t) {
+    const wa = waLink(t);
+    return `<article class="ds-touch ds-touch--${t.status}" data-touch="${t.id}">
+      <div class="ds-touch-head"><div><strong>${esc(t.customer_name)}</strong><span class="muted ds-sub">${esc(t.label)}${t.products.length ? ` · ${esc(t.products.join(', '))}` : ''}</span></div>
+        <span class="ds-due ds-due--${t.status}">${t.status === 'overdue' ? `Atrasado · ${fmtDate(t.due_on)}` : t.status === 'today' ? 'Hoy' : fmtDate(t.due_on)}</span></div>
+      <p class="ds-msg">${esc(t.message)}</p>
+      <div class="ds-actions">
+        <button type="button" class="primary ds-btn" data-ds="done" data-id="${t.id}">Hecho</button>
+        ${wa ? `<a class="ghost-btn ds-btn" href="${wa}" target="_blank" rel="noopener" data-ds="wa" data-id="${t.id}">WhatsApp</a>` : ''}
+        <button type="button" class="ghost-btn ds-btn" data-ds="copy" data-id="${t.id}">Copiar mensaje</button>
+        <button type="button" class="gn-mini" data-ds="snooze" data-id="${t.id}">Mañana</button>
+        <button type="button" class="gn-mini" data-ds="open-customer" data-id="${t.customer_id}">Ver cliente</button>
+      </div></article>`;
+  }
+  function viewToday(d) {
+    const pend = d.overdue.length + d.due_today.length;
+    const group = (title, list, cls) => (list.length ? `<section class="ds-group ${cls || ''}"><h3 class="ds-group-title">${title} <span class="muted">${list.length}</span></h3>${list.map(touchCard).join('')}</section>` : '');
+    const none = !pend && !d.upcoming.length;
+    return `<div class="gn-tiles ds-tiles">
+        <div class="gn-tile"><div class="gn-tile-h">Por hacer hoy</div><div class="gn-tile-n">${num(pend)}<small>toques</small></div><div class="gn-tile-s">${d.overdue.length ? `<span class="gn-warn">${d.overdue.length} atrasados</span> · ` : ''}${num(d.done_today)} hechos hoy</div></div>
+        <div class="gn-tile"><div class="gn-tile-h">Próximos 7 días</div><div class="gn-tile-n">${num(d.upcoming.length)}<small>toques</small></div><div class="gn-tile-s">Ya programados</div></div>
+        <div class="gn-tile S"><div class="gn-tile-h">Seguimiento ideal</div><div class="gn-tile-n ds-ideal">1·3·7·15·25</div><div class="gn-tile-s">Días desde que le llega el producto</div></div>
+      </div>
+      ${none ? `<article class="panel"><p class="how-p"><strong>Hoy no tienes toques pendientes.</strong></p><p class="r-hint">Cuando registres un pedido con la fecha en que le llega a tu cliente, aquí aparecen solos los toques de los días 1, 3, 7, 15 y 25, con un mensaje sugerido para cada uno.</p><button type="button" class="primary" data-ds="goto-clientes">Registrar un cliente</button></article>` : ''}
+      ${group('Atrasados', d.overdue, 'is-overdue')}${group('Para hoy', d.due_today)}${group('Próximos 7 días', d.upcoming)}`;
+  }
+
+  // ───────────── Clientes ─────────────
+  function viewCustomers() {
+    const list = state.customers;
+    return `<div class="ds-bar"><input type="search" id="ds-q" placeholder="Buscar por nombre o teléfono" value="${esc(state.q)}" autocomplete="off" /><button type="button" class="primary" data-ds="new-customer">Agregar cliente</button></div>
+      ${list.length ? `<div class="ds-list">${list.map((c) => `<button type="button" class="ds-cust" data-ds="open-customer" data-id="${c.id}">
+        <span class="ds-cust-main"><strong>${esc(c.full_name)}</strong><span class="muted ds-sub">${c.last_products.length ? esc(c.last_products.join(', ')) : 'Sin pedidos todavía'}</span></span>
+        <span class="ds-cust-meta">${c.orders ? `<span class="tag ${c.active ? 'green' : 'gray'} tag--xs">${c.active ? 'Activo' : 'Inactivo'}</span>` : ''}
+          <span class="muted ds-sub">${c.orders} ${c.orders === 1 ? 'pedido' : 'pedidos'}${c.repurchases ? ` · ${c.repurchases} ${c.repurchases === 1 ? 'recompra' : 'recompras'}` : ''}</span>
+          ${c.next_touch ? `<span class="ds-sub ${c.overdue ? 'gn-warn' : 'muted'}">Próx. toque: ${fmtDate(c.next_touch)}</span>` : ''}</span></button>`).join('')}</div>`
+    : `<article class="panel"><p class="how-p">${state.q ? 'No hay clientes con esa búsqueda.' : '<strong>Aún no tienes clientes.</strong>'}</p>${state.q ? '' : '<p class="r-hint">Agrega a la primera persona a la que le distribuiste producto y registra qué compró. La plataforma te recuerda cuándo darle seguimiento.</p>'}</article>`}`;
+  }
+
+  function customerForm(c) {
+    const cat = state.catalogLite; const markets = (cat && cat.markets) || { CO: 'Colombia', MX: 'México', US: 'Estados Unidos', CA: 'Canadá' };
+    const cur = c ? c.market : ((cat && cat.default_market) || 'CO');
+    MX.openModal(c ? 'Editar cliente' : 'Agregar cliente', `<form id="ds-cform" autocomplete="off">
+      <div class="field"><label for="dsc-name">Nombre</label><input id="dsc-name" maxlength="120" required value="${esc(c ? c.full_name : '')}" /></div>
+      <div class="field"><label for="dsc-phone">Teléfono / WhatsApp</label><input id="dsc-phone" type="tel" inputmode="tel" maxlength="30" value="${esc(c ? c.phone || '' : '')}" placeholder="Con código de país si vive en otro país" /></div>
+      <div class="field"><label for="dsc-email">Correo (opcional)</label><input id="dsc-email" type="email" maxlength="120" value="${esc(c ? c.email || '' : '')}" /></div>
+      <div class="field"><label for="dsc-market">País del cliente</label><select id="dsc-market" ${c && c.orders ? 'disabled' : ''}>${Object.entries(markets).map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <p class="r-hint">Define qué productos puedes registrarle: cada país tiene su catálogo.</p></div>
+      <div class="field"><label for="dsc-notes">Notas (opcional)</label><input id="dsc-notes" maxlength="500" value="${esc(c ? c.notes || '' : '')}" placeholder="Cómo lo conociste, preferencias…" /></div>
+      <div id="dsc-err" class="error" hidden></div>
+      <div class="gn-form-actions"><button type="submit" class="primary">Guardar</button>${c ? '<button type="button" class="ghost-btn" data-ds="archive-customer" data-id="' + c.id + '">Archivar cliente</button>' : ''}</div></form>`);
+    $('ds-cform').dataset.id = c ? c.id : '';
+    $('dsc-name').focus();
+  }
+  async function submitCustomer(e) {
+    e.preventDefault(); const f = e.target;
+    const body = { full_name: $('dsc-name').value, phone: $('dsc-phone').value, email: $('dsc-email').value, notes: $('dsc-notes').value };
+    if (!$('dsc-market').disabled) body.market = $('dsc-market').value;
+    try {
+      if (f.dataset.id) { await MX.api(`/api/distribution/customers/${f.dataset.id}`, { method: 'PATCH', body: JSON.stringify(body) }); await openCustomer(parseInt(f.dataset.id, 10)); }
+      else { const r = await MX.api('/api/distribution/customers', { method: 'POST', body: JSON.stringify(body) }); await openCustomer(r.customer.id); }
+      refreshList();
+    } catch (err) { const b = $('dsc-err'); b.textContent = err.message; b.hidden = false; }
+  }
+
+  // Ficha del cliente: pedidos y su línea de toques
+  async function openCustomer(id) {
+    try {
+      const d = await MX.api(`/api/distribution/customers/${id}`); state.openCustomer = d;
+      const c = d.customer;
+      const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<button type="button" class="ds-dot ds-dot--${t.status}" data-ds="touch-info" data-id="${t.id}" title="${esc(t.label)} · ${fmtDate(t.due_on)}"><b>${t.day_offset}</b><span>${fmtDate(t.due_on)}</span></button>`).join('')}</div>`;
+      const orders = d.orders.map((o) => `<article class="ds-order"><div class="ds-order-head"><div><strong>Compra ${fmtDate(o.ordered_on)}</strong><span class="muted ds-sub"> · llega ${fmtDate(o.arrival_date)}</span></div>
+          <div class="ds-order-actions"><button type="button" class="gn-mini" data-ds="edit-order" data-id="${o.id}">Cambiar llegada</button><button type="button" class="gn-mini gn-mini--danger" data-ds="del-order" data-id="${o.id}">Quitar</button></div></div>
+          <div class="ds-chips">${o.items.map((i) => `<span class="ds-chip">${i.qty > 1 ? `${i.qty}× ` : ''}${esc(i.name)}</span>`).join('')}</div>
+          <p class="r-hint ds-bvline">${o.unknown ? 'Falta el BV de algún producto de este pedido.' : `${bvf(o.bv)}`}</p>${dots(o)}<p class="ds-dothint muted">Toca un día para marcarlo como hecho.</p></article>`).join('');
+      const extra = d.extra_touches.length ? `<div class="ds-extra"><h4>Toques propios</h4>${d.extra_touches.map((t) => `<div class="ds-extra-row"><span class="ds-dot ds-dot--${t.status} ds-dot--sm"></span><span>${esc(t.note || 'Toque')} <span class="muted">· ${fmtDate(t.due_on)}</span></span>${t.done ? '' : `<button type="button" class="gn-mini" data-ds="done" data-id="${t.id}" data-reopen="${c.id}">Hecho</button>`}<button type="button" class="gn-mini gn-mini--danger" data-ds="del-touch" data-id="${t.id}">×</button></div>`).join('')}</div>` : '';
+      MX.openModal(c.full_name, `<div class="ds-cust-head"><div class="muted ds-sub">${esc(d.market_label)}${c.phone ? ` · ${esc(c.phone)}` : ''}${c.email ? ` · ${esc(c.email)}` : ''}</div>${c.notes ? `<p class="r-hint">${esc(c.notes)}</p>` : ''}
+        <div class="ds-cust-actions"><button type="button" class="primary" data-ds="new-order" data-id="${c.id}">Registrar pedido</button><button type="button" class="ghost-btn" data-ds="add-touch" data-id="${c.id}">Crear toque</button><button type="button" class="ghost-btn" data-ds="edit-customer" data-id="${c.id}">Editar</button></div></div>
+        ${orders || '<p class="r-hint">Aún no hay pedidos. Registra lo que compró y le programamos los toques de seguimiento.</p>'}${extra}`);
+    } catch (err) { alert(err.message); }
+  }
+  async function refreshList() { if (state.tab === 'clientes') { await show('clientes'); } else if (state.tab === 'hoy') { await show('hoy'); } }
+
+  // Pedido: producto(s) que compró + cuándo le llega
+  async function orderForm(customerId) {
+    const [cat, d] = await Promise.all([MX.api('/api/distribution/catalog'), MX.api(`/api/distribution/customers/${customerId}`)]);
+    const c = d.customer; const today = d.today;
+    const prods = cat.products.filter((p) => p.active && p.markets.some((m) => m.market === c.market));
+    const byCat = {}; prods.forEach((p) => { (byCat[p.category || 'Otros'] = byCat[p.category || 'Otros'] || []).push(p); });
+    MX.openModal(`Pedido de ${c.full_name}`, `<form id="ds-oform" autocomplete="off" data-customer="${c.id}">
+      <p class="r-hint">Productos de ${esc(d.market_label)}. Elige lo que compró y cuántos.</p>
+      <div class="ds-prods">${Object.entries(byCat).map(([k, list]) => `<div class="ds-cat"><div class="ds-cat-t">${esc(k)}</div>${list.map((p) => `<label class="ds-prod"><input type="checkbox" data-prod="${p.id}" /><span>${esc(p.name)}</span><input type="number" class="ds-qty" min="1" max="99" value="1" data-qty="${p.id}" aria-label="Cantidad de ${esc(p.name)}" /></label>`).join('')}</div>`).join('') || '<p class="r-hint">No hay productos para este país.</p>'}</div>
+      <div class="ds-two"><div class="field"><label for="dso-ordered">Fecha de compra</label><input id="dso-ordered" type="date" value="${today}" max="${addDays(today, 1)}" /></div>
+        <div class="field"><label for="dso-arrival">Le llega el producto</label><input id="dso-arrival" type="date" value="${today}" /></div></div>
+      <div class="ds-plan" id="ds-plan"></div><p class="r-hint">Si el producto llegó hace más de una semana, solo se programan los toques que aún tienen sentido.</p>
+      <div class="field"><label for="dso-notes">Notas (opcional)</label><input id="dso-notes" maxlength="300" /></div>
+      <div id="dso-err" class="error" hidden></div>
+      <div class="gn-form-actions"><button type="submit" class="primary">Guardar pedido</button><button type="button" class="ghost-btn" data-ds="open-customer" data-id="${c.id}">Cancelar</button></div></form>`);
+    const plan = () => { const a = $('dso-arrival').value; $('ds-plan').innerHTML = a ? `<div class="ds-plan-t">Toques que se programan</div><div class="ds-line">${[1, 3, 7, 15, 25].map((n) => `<span class="ds-dot ds-dot--upcoming"><b>${n}</b><span>${fmtDate(addDays(a, n))}</span></span>`).join('')}</div>` : ''; };
+    $('dso-arrival').addEventListener('input', plan); $('dso-ordered').addEventListener('input', () => { if ($('dso-arrival').value < $('dso-ordered').value) { $('dso-arrival').value = $('dso-ordered').value; plan(); } });
+    plan();
+  }
+  async function submitOrder(e) {
+    e.preventDefault(); const f = e.target;
+    const items = [...f.querySelectorAll('[data-prod]:checked')].map((i) => ({ product_id: parseInt(i.dataset.prod, 10), qty: parseInt(f.querySelector(`[data-qty="${i.dataset.prod}"]`).value, 10) || 1 }));
+    try {
+      await MX.api(`/api/distribution/customers/${f.dataset.customer}/orders`, { method: 'POST', body: JSON.stringify({ items, ordered_on: $('dso-ordered').value, arrival_date: $('dso-arrival').value, notes: $('dso-notes').value }) });
+      await openCustomer(parseInt(f.dataset.customer, 10)); refreshList(); toast('Pedido guardado y toques programados');
+    } catch (err) { const b = $('dso-err'); b.textContent = err.message; b.hidden = false; }
+  }
+  function editOrder(orderId) {
+    const d = state.openCustomer; const o = d.orders.find((x) => x.id === orderId); if (!o) return;
+    MX.openModal('Cambiar la llegada', `<form id="ds-eform" data-order="${o.id}" data-customer="${d.customer.id}"><p class="r-hint">Los toques que aún no haces se mueven a las nuevas fechas.</p>
+      <div class="field"><label for="dse-arrival">Le llega el producto</label><input id="dse-arrival" type="date" min="${o.ordered_on}" value="${o.arrival_date}" /></div><div id="dse-err" class="error" hidden></div>
+      <div class="gn-form-actions"><button type="submit" class="primary">Guardar</button><button type="button" class="ghost-btn" data-ds="open-customer" data-id="${d.customer.id}">Cancelar</button></div></form>`);
+  }
+  function touchForm(customerId) {
+    MX.openModal('Crear toque', `<form id="ds-tform" data-customer="${customerId}"><div class="field"><label for="dst-note">¿Qué quieres recordar?</label><input id="dst-note" maxlength="200" required placeholder="Ej. preguntarle por el pedido de su mamá" /></div>
+      <div class="field"><label for="dst-due">Fecha</label><input id="dst-due" type="date" value="${todayLocal()}" /></div><div id="dst-err" class="error" hidden></div>
+      <div class="gn-form-actions"><button type="submit" class="primary">Guardar toque</button><button type="button" class="ghost-btn" data-ds="open-customer" data-id="${customerId}">Cancelar</button></div></form>`);
+  }
+
+  // ───────────── Equipo ─────────────
+  function goalBlock(o) {
+    const goal = o.goal; const pct = goal ? Math.min(100, Math.round((o.total.bv_month / goal) * 100)) : 0;
+    return `<article class="r-card ds-goal"><div class="r-card-head"><h3>Meta de BV del mes</h3><label class="gn-goal-in">Meta <input type="number" min="0" step="1" inputmode="numeric" id="ds-goal" value="${goal ?? ''}" aria-label="Meta de BV del mes" /></label></div>
+      <div class="funnel-bar"><div class="funnel-fill" style="width:${pct}%"></div></div>
+      <p class="r-hint">${goal ? `Llevan ${bvf(o.total.bv_month)} de ${bvf(goal)} (${pct}%) entre tú y tu equipo.` : 'Escribe la meta de BV del mes para ti y tu equipo y verás tu avance.'}${o.total.bv_unknown_units ? ` Faltan los BV de ${o.total.bv_unknown_units} unidades: pide que carguen el BV del catálogo.` : ''}</p></article>`;
+  }
+  function viewTeam(o) {
+    const cell = (label, v, hint) => `<div class="gn-stat"><div class="gn-stat-v">${v}</div><div class="gn-stat-l">${label}</div></div>`;
+    const card = (title, x, sub) => `<article class="r-card gn-team"><div class="r-card-head"><h3>${title}</h3></div><div class="gn-grid">${cell('Clientes', num(x.customers))}${cell('Activos (60 días)', num(x.active))}${cell('Productos este mes', num(x.units_month))}${cell('BV este mes', num(x.bv_month, 1))}</div><p class="r-hint">${sub}</p></article>`;
+    return `<div class="gn-teams">${card('Mi distribución', o.mine, (o.mine.compliance == null ? 'Aún no vencen toques este mes.' : `${o.mine.compliance}% de tus toques de este mes están hechos.`))}${card('Mi equipo', o.team, o.teamSize ? `${o.teamSize} ${o.teamSize === 1 ? 'persona comparte' : 'personas comparten'} contigo en Genealogía.` : 'Aún nadie comparte contigo.')}${goalBlock(o)}</div>
+      <article class="panel ds-people"><header class="panel-head"><h3>Distribución por persona</h3><span class="muted r-sub">Solo cifras de quienes aceptaron compartir contigo en Genealogía. Nunca ves los nombres ni teléfonos de sus clientes.</span></header>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Persona</th><th>Equipo</th><th>Clientes</th><th>Activos</th><th>Productos del mes</th><th>BV del mes</th><th>Toques</th></tr></thead><tbody>
+      ${o.people.map((p) => `<tr><td><strong>${esc(p.team === 'self' ? `${p.name} (tú)` : p.name)}</strong></td><td>${p.team === 'L' ? 'Izquierdo' : p.team === 'R' ? 'Derecho' : '—'}</td><td>${num(p.customers)}</td><td>${num(p.active)}</td><td>${num(p.units_month)}</td><td>${p.bv_unknown_units && !p.bv_month ? '<span class="muted">sin BV</span>' : num(p.bv_month, 1)}</td><td>${p.compliance == null ? '<span class="muted">—</span>' : `${p.compliance}%`}</td></tr>`).join('')}</tbody></table></div></article>`;
+  }
+
+  // ───────────── Proyección ─────────────
+  async function loadProjection() {
+    const q = new URLSearchParams(); if (state.rates.ideal != null) q.set('ideal', state.rates.ideal); if (state.rates.baseline != null) q.set('baseline', state.rates.baseline);
+    state.proj = await MX.api(`/api/distribution/projection?${q}`);
+    $('ds-body').innerHTML = viewProjection(state.proj);
+  }
+  function viewProjection(p) {
+    const r = p.rates; const t = p.total; const pc = (v) => Math.round(v * 100);
+    const obs = r.observed;
+    const obsLine = (g, lab) => (g && g.n ? `${lab}: ${g.n} pedidos${g.rate == null ? '' : `, ${pc(g.rate)}% volvió a comprar`}` : `${lab}: sin pedidos todavía`);
+    const miss = t.customers_without_bv;
+    return `<article class="panel ds-proj"><header class="panel-head"><h3>Cuánto BV podría generar tu equipo este mes</h3><span class="muted r-sub">Aproximado, sobre los clientes activos (compraron en los últimos 60 días) de ti y de quienes comparten contigo.</span></header>
+      <div class="gn-tiles ds-tiles">
+        <div class="gn-tile"><div class="gn-tile-h">BV real este mes</div><div class="gn-tile-n">${num(t.actual_bv, 1)}</div><div class="gn-tile-s">Todos los pedidos del mes, incluidas ventas nuevas</div></div>
+        <div class="gn-tile"><div class="gn-tile-h">Recompra · sin seguimiento ideal</div><div class="gn-tile-n">${num(t.baseline_bv, 1)}</div><div class="gn-tile-s">Recompra de ${pc(r.baseline)}% de tus clientes</div></div>
+        <div class="gn-tile R"><div class="gn-tile-h">Recompra · con seguimiento ideal</div><div class="gn-tile-n ds-up">${num(t.potential_bv, 1)}</div><div class="gn-tile-s">${t.gain_bv > 0 ? `+${num(t.gain_bv, 1)} BV más` : 'Recompra de ' + pc(r.ideal) + '%'}</div></div>
+      </div>
+      <div class="ds-sliders">
+        <label>Recompra con seguimiento ideal <strong id="ds-ideal-v">${pc(r.ideal)}%</strong><input type="range" min="0" max="100" step="1" id="ds-ideal" value="${pc(r.ideal)}" /></label>
+        <label>Recompra sin seguimiento ideal <strong id="ds-base-v">${pc(r.baseline)}%</strong><input type="range" min="0" max="100" step="1" id="ds-base" value="${pc(r.baseline)}" /></label>
+      </div>
+      <p class="r-hint">${r.observed_used.ideal && r.observed_used.baseline ? 'Estos porcentajes salen de lo que ya pasó con tus clientes y los de tu equipo.' : 'Estos porcentajes son un supuesto para empezar: ajústalos. Cuando haya al menos ' + r.min_observed + ' pedidos de cada tipo, la plataforma usa los reales.'}
+        <br>${obsLine(obs && obs.full, 'Con los 5 toques hechos')} · ${obsLine(obs && obs.other, 'Sin seguimiento completo')} (compras en los 45 días siguientes, pedidos con 35+ días).</p>
+      ${miss ? `<p class="r-hint gn-warn">${miss} ${miss === 1 ? 'cliente activo no suma' : 'clientes activos no suman'} porque a sus productos les falta el BV en el catálogo.</p>` : ''}
+      <div class="table-wrap"><table class="table"><thead><tr><th>Persona</th><th>Clientes activos</th><th>BV real</th><th>Recompra sin seguimiento ideal</th><th>Recompra con seguimiento ideal</th></tr></thead><tbody>
+      ${p.people.map((x) => `<tr><td><strong>${esc(x.team === 'self' ? `${x.name} (tú)` : x.name)}</strong></td><td>${num(x.active)}</td><td>${num(x.actual_bv, 1)}</td><td>${num(x.baseline_bv, 1)}</td><td>${num(x.potential_bv, 1)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="r-hint">Las dos últimas columnas cuentan solo la recompra esperada de los clientes activos; el BV real incluye además las ventas nuevas. Cómo se calcula: la canasta promedio en BV de cada cliente activo (sus últimos pedidos) × la probabilidad de recompra. Es una estimación para planear, no una promesa de ingresos ni de resultados.</p></article>`;
+  }
+
+  // ───────────── Catálogo ─────────────
+  function viewCatalog(c) {
+    const byCat = {}; c.products.forEach((p) => { (byCat[p.category || 'Otros'] = byCat[p.category || 'Otros'] || []).push(p); });
+    const missing = c.products.reduce((a, p) => a + p.markets.filter((m) => m.bv == null).length, 0);
+    return `${missing ? `<div class="gn-viewing">Faltan ${missing} valores de BV (producto y país). ${c.can_edit ? 'Escríbelos aquí: con ellos se calcula el volumen y la proyección.' : 'El Líder Supremo los carga; mientras tanto verás unidades en lugar de volumen.'}</div>` : ''}
+      ${c.can_edit ? '<div class="ds-bar"><span></span><button type="button" class="ghost-btn" data-ds="new-product">Agregar producto</button></div>' : ''}
+      ${Object.entries(byCat).map(([k, list]) => `<article class="panel ds-cat-panel"><header class="panel-head"><h3>${esc(k)}</h3></header><div class="ds-cat-list">${list.map((p) => `<div class="ds-prow${p.active ? '' : ' is-off'}"><div class="ds-pname"><strong>${esc(p.name)}</strong>${p.active ? '' : '<span class="tag gray tag--xs">Oculto</span>'}</div>
+        <div class="ds-pmk">${p.markets.map((m) => `<label class="ds-bvf"><span>${esc(c.markets[m.market] || m.market)}</span>${c.can_edit ? `<input type="number" min="0" step="0.01" inputmode="decimal" placeholder="BV" value="${m.bv ?? ''}" data-bv="${p.id}" data-market="${m.market}" />` : `<b>${m.bv == null ? 'sin BV' : bvf(m.bv)}</b>`}</label>`).join('')}</div>
+        ${c.can_edit ? `<button type="button" class="gn-mini" data-ds="toggle-product" data-id="${p.id}" data-active="${p.active ? 0 : 1}">${p.active ? 'Ocultar' : 'Mostrar'}</button>` : ''}</div>`).join('')}</div></article>`).join('')}
+      <p class="r-hint">Nombres tomados de bhipglobal.com (Estados Unidos y Canadá) y bhipproducts.com (Colombia y México). El BV por producto no es público.</p>`;
+  }
+  async function newProduct() {
+    const cat = state.catalog;
+    MX.openModal('Agregar producto', `<form id="ds-pform"><div class="field"><label for="dsp-name">Nombre del producto</label><input id="dsp-name" maxlength="80" required /></div>
+      <div class="field"><label for="dsp-cat">Categoría</label><input id="dsp-cat" maxlength="40" placeholder="Ej. Health & Wellness" /></div>
+      <div class="field"><label>Países donde se vende</label><div class="ds-mchecks">${Object.entries(cat.markets).map(([k, l]) => `<label><input type="checkbox" data-pm="${k}" /> ${l}</label>`).join('')}</div></div>
+      <div id="dsp-err" class="error" hidden></div><div class="gn-form-actions"><button type="submit" class="primary">Agregar</button></div></form>`);
+  }
+
+  // ───────────── Eventos ─────────────
+  document.addEventListener('submit', async (e) => {
+    const id = e.target && e.target.id;
+    if (id === 'ds-cform') return submitCustomer(e);
+    if (id === 'ds-oform') return submitOrder(e);
+    if (id === 'ds-eform') {
+      e.preventDefault(); const f = e.target;
+      try { await MX.api(`/api/distribution/orders/${f.dataset.order}`, { method: 'PATCH', body: JSON.stringify({ arrival_date: $('dse-arrival').value }) }); await openCustomer(parseInt(f.dataset.customer, 10)); refreshList(); }
+      catch (err) { const b = $('dse-err'); b.textContent = err.message; b.hidden = false; }
+    }
+    if (id === 'ds-tform') {
+      e.preventDefault(); const f = e.target;
+      try { await MX.api(`/api/distribution/customers/${f.dataset.customer}/touches`, { method: 'POST', body: JSON.stringify({ note: $('dst-note').value, due_on: $('dst-due').value }) }); await openCustomer(parseInt(f.dataset.customer, 10)); refreshList(); toast('Toque creado'); }
+      catch (err) { const b = $('dst-err'); b.textContent = err.message; b.hidden = false; }
+    }
+    if (id === 'ds-pform') {
+      e.preventDefault();
+      try { await MX.api('/api/distribution/catalog', { method: 'POST', body: JSON.stringify({ name: $('dsp-name').value, category: $('dsp-cat').value, markets: [...document.querySelectorAll('[data-pm]:checked')].map((i) => i.dataset.pm) }) }); MX.closeModal(); await show('catalogo'); }
+      catch (err) { const b = $('dsp-err'); b.textContent = err.message; b.hidden = false; }
+    }
+  });
+  let qTimer = null;
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'ds-q') { clearTimeout(qTimer); state.q = e.target.value; qTimer = setTimeout(async () => { const pos = e.target.selectionStart; await show('clientes'); const el = $('ds-q'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } }, 300); }
+    if (e.target.id === 'ds-ideal' || e.target.id === 'ds-base') { $('ds-ideal-v').textContent = `${$('ds-ideal').value}%`; $('ds-base-v').textContent = `${$('ds-base').value}%`; }
+  });
+  document.addEventListener('change', async (e) => {
+    if (e.target.id === 'ds-ideal' || e.target.id === 'ds-base') { state.rates = { ideal: $('ds-ideal').value / 100, baseline: $('ds-base').value / 100 }; await loadProjection(); return; }
+    if (e.target.id === 'ds-goal') { try { await MX.api('/api/distribution/goal', { method: 'PUT', body: JSON.stringify({ month_bv_goal: e.target.value }) }); await show('equipo'); } catch (err) { alert(err.message); } return; }
+    if (e.target.dataset && e.target.dataset.bv) { try { await MX.api(`/api/distribution/catalog/${e.target.dataset.bv}/bv`, { method: 'PUT', body: JSON.stringify({ market: e.target.dataset.market, bv: e.target.value }) }); e.target.classList.add('is-saved'); setTimeout(() => e.target.classList.remove('is-saved'), 900); } catch (err) { alert(err.message); } }
+  });
+  document.addEventListener('click', async (e) => {
+    const tab = e.target.closest('[data-ds-tab]');
+    if (tab && $('ds-root') && $('ds-root').contains(tab)) { await show(tab.dataset.dsTab); return; }
+    const t = e.target.closest('[data-ds]'); if (!t) return;
+    const a = t.dataset.ds; const id = t.dataset.id ? parseInt(t.dataset.id, 10) : null;
+    const inMod = !!(t.closest('.modal') || t.closest('#modal-body'));
+    if (!inMod && !($('ds-root') && $('ds-root').contains(t))) return;
+    try {
+      if (a === 'goto-clientes') await show('clientes');
+      if (a === 'new-customer') { await ensureCatalogLite(); customerForm(null); }
+      if (a === 'open-customer') await openCustomer(id);
+      if (a === 'edit-customer') { await ensureCatalogLite(); customerForm({ ...state.openCustomer.customer, orders: state.openCustomer.orders.length }); }
+      if (a === 'archive-customer') { if (confirm('¿Archivar a este cliente? Dejará de aparecer y sus toques pendientes se borran.')) { await MX.api(`/api/distribution/customers/${id}`, { method: 'DELETE' }); MX.closeModal(); refreshList(); } }
+      if (a === 'new-order') await orderForm(id);
+      if (a === 'edit-order') editOrder(id);
+      if (a === 'del-order') { if (confirm('¿Quitar este pedido y sus toques?')) { await MX.api(`/api/distribution/orders/${id}`, { method: 'DELETE' }); await openCustomer(state.openCustomer.customer.id); refreshList(); } }
+      if (a === 'add-touch') touchForm(id);
+      if (a === 'del-touch') { await MX.api(`/api/distribution/touches/${id}`, { method: 'DELETE' }); await openCustomer(state.openCustomer.customer.id); refreshList(); }
+      if (a === 'touch-info') {
+        const all = state.openCustomer.orders.flatMap((o) => o.touches); const tt = all.find((x) => x.id === id); if (!tt) return;
+        if (tt.done) { await MX.api(`/api/distribution/touches/${id}/undo`, { method: 'POST' }); toast('Toque reabierto'); } else { await MX.api(`/api/distribution/touches/${id}/done`, { method: 'POST', body: '{}' }); toast('Toque hecho'); }
+        await openCustomer(state.openCustomer.customer.id); refreshList();
+      }
+      if (a === 'done') { await MX.api(`/api/distribution/touches/${id}/done`, { method: 'POST', body: '{}' }); toast('Toque hecho'); if (t.dataset.reopen) await openCustomer(parseInt(t.dataset.reopen, 10)); refreshList(); }
+      if (a === 'snooze') { await MX.api(`/api/distribution/touches/${id}`, { method: 'PATCH', body: JSON.stringify({ due_on: addDays(todayLocal(), 1) }) }); toast('Pasó a mañana'); refreshList(); }
+      if (a === 'copy') {
+        const card = t.closest('.ds-touch'); const text = card.querySelector('.ds-msg').textContent;
+        try { await navigator.clipboard.writeText(text); } catch (err) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+        toast('Mensaje copiado');
+      }
+      if (a === 'new-product') await newProduct();
+      if (a === 'toggle-product') { await MX.api(`/api/distribution/catalog/${id}/active`, { method: 'PUT', body: JSON.stringify({ active: t.dataset.active === '1' }) }); await show('catalogo'); }
+    } catch (err) { alert(err.message); }
+  });
+  async function ensureCatalogLite() { if (!state.catalogLite) { try { const c = await MX.api('/api/distribution/catalog'); state.catalogLite = { markets: c.markets, default_market: c.default_market }; } catch (err) { /* usa valores por defecto */ } } }
+
+  window.MXDist = { load };
+})();
