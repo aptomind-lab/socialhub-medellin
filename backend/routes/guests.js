@@ -7,6 +7,7 @@ const { refreshUserBlock, isContactorUsable, CONTACTOR_ROLES } = require('../uti
 const { STAGES, MESA_OWNER_ROLES } = require('../utils/stages');
 const { generateQrDataUrl, generateQrBuffer } = require('../utils/qrcode');
 const { sendQrEmail } = require('../utils/email');
+const { checkEmail } = require('../utils/email_check');
 const colors = require('../utils/colors');
 const { nextDistributorCode } = require('../utils/usercode');
 const { nextOccurrenceForWeeklyEvent } = require('../utils/calendar');
@@ -30,6 +31,13 @@ router.post('/register', registerLimiter, async (req, res) => {
   const { full_name, email, phone, access_code, bom_date } = req.body || {};
   if (!full_name || !email || !phone || !access_code) {
     return res.status(400).json({ error: 'Todos los campos son obligatorios' });
+  }
+
+  // Verificación previa del correo (formato, errores de escritura, desechables, dominio inexistente):
+  // evita rebotes al enviar el QR. Si el DNS falla por red, se acepta el correo.
+  const emailCheck = await checkEmail(email);
+  if (!emailCheck.ok) {
+    return res.status(400).json({ error: emailCheck.error, suggestion: emailCheck.suggestion || null });
   }
 
   // Opción B: aceptamos los 4 roles como contactadores (distributor, PL, ML, SL).
@@ -140,7 +148,13 @@ router.post('/register', registerLimiter, async (req, res) => {
 
   // Fire-and-forget: enviamos el email después de responder.
   // Errores quedan en el log de Railway, no afectan al usuario.
-  if (qrBuffer) {
+  // Si ese correo ya rebotó de forma definitiva antes, no se le vuelve a escribir (el QR igual se ve en pantalla).
+  let knownBounce = false;
+  try {
+    knownBounce = !!db.prepare("SELECT 1 FROM seguimiento_bajas WHERE email = ? AND reason = 'rebote'").get(String(email).toLowerCase().trim());
+  } catch (e) { /* tabla aún no creada: se envía normal */ }
+  if (knownBounce) console.warn(`[register/email] no se envía QR a ${email}: rebotó antes`);
+  if (qrBuffer && !knownBounce) {
     setImmediate(() => {
       sendQrEmail({ to: email, guestName: full_name, qrBuffer })
         .then((result) => {
