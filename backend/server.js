@@ -70,6 +70,8 @@ app.use('/api/promotions', require('./routes/promotions'));
 app.use('/api/seguimiento', require('./routes/seguimiento'));
 app.use('/api/push', require('./routes/push'));
 app.use('/api/sysadmin', require('./routes/sysadmin'));
+app.use('/api/genealogy', require('./routes/genealogy'));
+app.use('/api/notifications', require('./routes/notifications'));
 
 app.get('/g/:token', (req, res) => {
   const db = require('./db');

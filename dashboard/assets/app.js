@@ -54,6 +54,8 @@
   window.MX = {
     api: (path, opts) => api(path, opts),
     me: () => me,
+    openModal: (title, html) => openModal(title, html),
+    closeModal: () => closeModal(),
     go: (view) => { const el = document.querySelector(`.nav-item[data-view="${view}"]`); if (el) el.click(); },
   };
 
@@ -211,6 +213,7 @@
     if (v !== 'scanner')    stopScanning();
     if (v === 'racha')      { if (window.MXRacha) window.MXRacha.load(); }
     if (v === 'sysadmin')   { if (window.MXAdmin) window.MXAdmin.load(); }
+    if (v === 'genealogia') { if (window.MXGen) window.MXGen.load(); }
     if (v === 'promociones') loadPromotions();
   }
 
@@ -580,7 +583,7 @@
 
   // ============ TOP 10 LATAM ============
   // "Mi racha" (racha, liga, logros, Top LATAM) vive en racha.js; aquí solo se refresca la insignia de la barra superior.
-  function refreshStreakBadge() { if (window.MXRacha) window.MXRacha.refreshBadge(); }
+  function refreshStreakBadge() { if (window.MXRacha) window.MXRacha.refreshBadge(); if (window.MXGen) window.MXGen.refreshBell(); }
 
   function loadProfile() {
     const rows = [
