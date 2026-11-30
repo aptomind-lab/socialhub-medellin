@@ -16,6 +16,7 @@ const { requireAuth, requireRole, scopeUsersClause } = require('../middleware/au
 const { sendViaResend } = require('../utils/email');
 const { localDate } = require('../utils/tz');
 const B = require('../utils/brand');
+const SA = require('../utils/sysadmin');
 const tzOf = (user) => B.brandOfSystem(user && user.system_id).tz; // huso del país del sistema
 const S = require('../utils/seguimiento');
 const W = require('../utils/seguimiento_webhook');
@@ -303,7 +304,7 @@ router.get('/meta', ...leaders, (req, res) => {
   // Días de la semana con B.O.M activo en Eventos (para limitar los recordatorios repetitivos de B.O.M).
   const eventDays = { bom: S.eventWeekdays('bom', req.user.system_id) };
   res.json({
-    boms, segments, presets, event_defaults: eventDefaults, event_days: eventDays,
+    boms, segments, presets, event_defaults: eventDefaults, ticket_price: SA.ticketPriceOf(req.user.system_id), event_days: eventDays,
     window_options: S.WINDOW_OPTIONS, caps: S.CAPS,
     // Identidad del sistema de quien crea el toque: define la hora local y el nombre en los correos.
     brand: { name: brand.name, country: brand.country, country_label: brand.label, tz: brand.tz, tz_name: brand.tzName, currency: brand.currency },
@@ -348,7 +349,9 @@ router.post('/test', ...leaders, testLimiter, async (req, res) => {
   const eventDate = seg.audience === 'bom' && !seg.retarget ? bomDate : (ctxEvent ? ctxEvent.date : today);
   const fake = { audience: seg.audience, segment: seg.segment, bom_date: bomDate, ...content.ev };
   const vars = S.varsFor({ full_name: 'Invitado de Ejemplo' }, fake, req.user.full_name, {
-    eventDate, missedDate: S.ymdAdd(today, -3), abono: 50000, tz, brand,
+    eventDate, missedDate: S.ymdAdd(today, -3), abono: 40000, tz, brand,
+    // Ejemplo: usa el precio de boleto de tu sistema; si aún no lo configuras, uno de muestra (100.000).
+    ticketPrice: SA.ticketPriceOf(req.user.system_id) || 100000,
   });
 
   try {

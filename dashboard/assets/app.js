@@ -210,6 +210,7 @@
     if (v === 'scanner')    loadScanner();
     if (v !== 'scanner')    stopScanning();
     if (v === 'racha')      { if (window.MXRacha) window.MXRacha.load(); }
+    if (v === 'sysadmin')   { if (window.MXAdmin) window.MXAdmin.load(); }
     if (v === 'promociones') loadPromotions();
   }
 
@@ -3028,7 +3029,16 @@
       $('tq-window-wrap').hidden = !retarget;
       $('tq-pago-wrap').hidden = !withPayment;
       $('tq-recipients').hidden = true;
-      $('tq-aud-hint').textContent = SEG_HINTS[key] || '';
+      let audHint = SEG_HINTS[key] || '';
+      if (key === 'bit_ticket:abonado') {
+        // El correo calcula cuánto le falta a cada persona: precio del boleto del sistema menos lo abonado.
+        const priceTxt = meta.ticket_price && meta.brand
+          ? new Intl.NumberFormat('es', { style: 'currency', currency: meta.brand.currency, maximumFractionDigits: 0 }).format(meta.ticket_price) : null;
+        audHint += priceTxt
+          ? ` El correo dirá exactamente cuánto le falta a cada persona (boleto de ${priceTxt} menos lo que ya abonó).`
+          : ' Para que el correo diga cuánto le falta a cada persona, el Líder de Sistema debe configurar el precio del boleto en «Administración del sistema»; mientras tanto esa línea se omite.';
+      }
+      $('tq-aud-hint').textContent = audHint;
       $('tq-rec-hint').textContent = tiedToBom
         ? 'Se enviará por cada B.O.M activo en Eventos que caiga en los días elegidos, solo a los books asignados a ese B.O.M que aún no hayan hecho show. Si un B.O.M no tiene books, no se envía nada.'
         : retarget

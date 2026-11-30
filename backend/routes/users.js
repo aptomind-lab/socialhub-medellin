@@ -10,6 +10,7 @@ const { BHIP_RANKS, isValidRank } = require('../utils/bhip');
 const { generateInitialPassword } = require('../utils/password');
 const { sendWelcomeEmail, sendAdminResetEmail } = require('../utils/email');
 const { brandOfSystem } = require('../utils/brand');
+const sysadmin = require('../utils/sysadmin');
 
 const router = express.Router();
 const generateCode = customAlphabet('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 6);
@@ -376,6 +377,10 @@ router.patch('/:id', requireAuth, (req, res) => {
   // El rol principal siempre queda reflejado también en user_roles (roles
   // múltiples) — no reemplaza ni borra los roles adicionales que ya tenía.
   if (role !== undefined) syncPrimaryRole(req.params.id, role, req.user.id);
+  // Activo = pagó su membresía; un cambio de activación o de rol/sistema se refleja en Administración del sistema.
+  if (active !== undefined || role !== undefined || system_id !== undefined) {
+    try { sysadmin.onActiveChanged(parseInt(req.params.id, 10), { manual: active !== undefined }); } catch (e) { console.error('[sysadmin]', e.message); }
+  }
   res.json({ user: decorate(db.prepare(`
     SELECT u.*, (SELECT GROUP_CONCAT(role) FROM user_roles ur WHERE ur.user_id = u.id) AS roles_concat
     FROM users u WHERE u.id = ?
@@ -463,6 +468,13 @@ router.post('/deactivate-all', requireAuth, (req, res) => {
   if (!req.user.system_id) {
     return res.status(400).json({ error: 'Tu usuario no tiene un sistema asignado' });
   }
+  // Si el sistema ya usa "Administración del sistema", desactivar a todos = cerrar el mes: se guarda el
+  // resumen del mes (ingresos, gastos) antes de desactivar, para no perder el historial.
+  if (sysadmin.isConfigured(sysadmin.getSettings(req.user.system_id))) {
+    const r = sysadmin.closePeriod(req.user.system_id, req.user.id);
+    if (r.error) return res.status(r.status || 400).json({ error: r.error });
+    return res.json({ ok: true, deactivated: r.deactivated, closed: r.closed, opened: r.opened });
+  }
   const info = db.prepare(`
     UPDATE users SET active = 0
     WHERE system_id = ? AND active = 1
@@ -492,6 +504,7 @@ router.patch('/:id/toggle-active', requireAuth, (req, res) => {
   }
   const next = target.active ? 0 : 1;
   db.prepare('UPDATE users SET active = ? WHERE id = ?').run(next, target.id);
+  try { sysadmin.onActiveChanged(target.id, { manual: true }); } catch (e) { console.error('[sysadmin]', e.message); } // activo = pagó su membresía
   res.json({ ok: true, active: next });
 });
 

@@ -26,6 +26,7 @@ const { scopeUsersClause } = require('../middleware/auth');
 const { sendViaResend } = require('./email');
 const { TZ_OFFSET_HOURS, localDate, localTime } = require('./tz');
 const B = require('./brand');
+const SA = require('./sysadmin');
 const { nextOccurrencesForWeeklyEvent, DAYS } = require('./calendar');
 const { PRESETS } = require('./seguimiento_presets');
 
@@ -91,7 +92,8 @@ const SEGMENTS = {
     audience: 'bit_ticket', segment: 'abonado', retarget: true,
     label: 'Abonaron el boleto y falta el saldo',
     short: 'Boleto abonado',
-    vars: [...BASE_VARS, 'abono', 'fecha_bit', 'datos_pago', ...EVENT_VARS],
+    // abono = total abonado hasta hoy · precio_boleto = precio del boleto del sistema · saldo = lo que falta para completarlo
+    vars: [...BASE_VARS, 'abono', 'precio_boleto', 'saldo', 'fecha_bit', 'datos_pago', ...EVENT_VARS],
     recovery: { stages: ['BOLETO_PAGO', 'BIT', 'POWER_TALK', 'PLAN_TRABAJO', 'FIRMADO'], days: 7 },
   },
 };
@@ -445,7 +447,13 @@ function varsFor(guest, toque, leaderName, ctx = {}) {
   }
   if (toque.audience === 'power_talk') vars.fecha_pt = fmt(ctx.eventDate);
   vars.fecha_perdida = fmt(ctx.missedDate);
-  vars.abono = formatMoney(ctx.abono, ctx.brand);
+  // Abonados: total abonado, precio del boleto del sistema y cuánto falta para confirmarlo como boleto pago.
+  // Si el sistema aún no configuró el precio (o falta el monto del abono), esas líneas se omiten del correo.
+  const price = Number(ctx.ticketPrice) > 0 ? Number(ctx.ticketPrice) : null;
+  const paid = ctx.abono != null ? Number(ctx.abono) : null;
+  vars.abono = paid != null ? formatMoney(paid, ctx.brand) : '';
+  vars.precio_boleto = price ? formatMoney(price, ctx.brand) : '';
+  vars.saldo = price && paid != null && price - paid > 0 ? formatMoney(price - paid, ctx.brand) : '';
   return vars;
 }
 function esc(s) {
@@ -587,9 +595,8 @@ function recipientsFor(toque, actor) {
   const scope = scopeUsersClause(actor, 'u');
   const rows = db.prepare(`
     SELECT g.id, g.full_name, g.email, g.qr_token, g.bit_assigned_date, g.bom_assigned_date, u.system_id AS system_id,
-           (SELECT h.amount FROM stage_history h
-             WHERE h.guest_id = g.id AND h.to_stage = 'BOLETO_ABONADO' AND h.amount IS NOT NULL
-             ORDER BY h.scanned_at DESC LIMIT 1) AS abono
+           (SELECT SUM(h.amount) FROM stage_history h
+             WHERE h.guest_id = g.id AND h.to_stage = 'BOLETO_ABONADO' AND h.amount IS NOT NULL) AS abono
     FROM guests g
     JOIN users u ON u.id = g.distributor_id
     WHERE ${q.sql}
@@ -611,6 +618,14 @@ function recipientsFor(toque, actor) {
 function segmentCount(audience, segment, actor, windowDays = 14) {
   return recipientsFor({ audience, segment, window_days: windowDays, bom_date: null, tz_offset: B.brandOfSystem(actor.system_id).tz }, actor).length;
 }
+// "Abonó $X · le faltan $Y" (el saldo solo si el sistema configuró el precio del boleto).
+function abonadoDetail(toque, r) {
+  if (toque.segment !== 'abonado' || r.abono == null) return '';
+  const brand = B.brandOfSystem(r.system_id);
+  const price = SA.ticketPriceOf(r.system_id);
+  const rest = price ? price - r.abono : 0;
+  return `Abonó ${formatMoney(r.abono, brand)}${rest > 0 ? ` · le faltan ${formatMoney(rest, brand)}` : ''}`;
+}
 // Lista de destinatarios para que el líder la revise antes de programar.
 function previewRecipients(toque, actor, limit = 200) {
   const rows = recipientsFor(toque, actor);
@@ -619,7 +634,7 @@ function previewRecipients(toque, actor, limit = 200) {
     recipients: rows.slice(0, limit).map((r) => ({
       id: r.id, name: r.full_name, email: r.email,
       detail: r.missed_date ? `Faltó el ${formatBomDate(r.missed_date)}`
-        : (toque.segment === 'abonado' && r.abono != null ? `Abonó ${formatMoney(r.abono, B.brandOfSystem(r.system_id))}` : ''),
+        : abonadoDetail(toque, r),
     })),
   };
 }
@@ -745,6 +760,7 @@ async function sendToque(toque) {
       const brand = brandOf(g.system_id);
       const vars = varsFor(g, toque, creator.full_name, {
         eventDate, missedDate: g.missed_date, guestBitDate: g.bit_assigned_date, abono: g.abono, tz, brand,
+        ticketPrice: SA.ticketPriceOf(g.system_id), // el precio del boleto lo fija cada sistema
       });
       const subjectTpl = chosen ? chosen.subject : toque.subject;
       const bodyTpl = chosen ? chosen.body : toque.body;
