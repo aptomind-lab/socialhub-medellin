@@ -61,6 +61,12 @@ router.get('/', requireAuth, (req, res) => {
   res.json({ users: rows });
 });
 
+// Líder Supremo: total de usuarios registrados y cuántos han usado la plataforma al menos una vez en el mes.
+router.get('/stats', requireAuth, (req, res) => {
+  if (req.user.role !== 'lider_supremo') return res.status(403).json({ error: 'Solo el Líder Supremo ve estas cifras' });
+  res.json(require('../utils/usage').stats());
+});
+
 // ─── Modal obligatorio "completa tu módulo" (module_id NULL al entrar) ───
 const NEEDS_MODULE_ROLES = ['module_leader', 'productive_leader', 'distributor'];
 

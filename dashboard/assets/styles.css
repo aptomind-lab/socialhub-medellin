@@ -2106,3 +2106,17 @@ body.cel-open { overflow: hidden; }
 .ds-tpl summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
 .ds-tpl[open] summary { margin-bottom: var(--space-4); }
 .ds-tpl textarea { width: 100%; line-height: 1.55; resize: vertical; }
+
+/* Líder Supremo: cifras de usuarios y correo a todos */
+.kpi-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 640px) { .kpi-grid--2 { grid-template-columns: 1fr; } }
+.stats-note { margin: 0 0 var(--space-5); max-width: 80ch; }
+.user-stats { margin-bottom: var(--space-4); }
+#users-stats { margin-bottom: var(--space-2); }
+#announce-panel { margin-top: var(--space-5); }
+.an-check { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0; font-size: var(--text-sm); color: var(--ink-2); text-transform: none; letter-spacing: 0; }
+.modal-body label.an-check { display: flex; text-transform: none; letter-spacing: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.an-check input { width: 18px; height: 18px; margin: 0; }
+#an-body { width: 100%; min-height: 240px; resize: vertical; line-height: 1.55; }
+.an-actions { display: flex; gap: var(--space-3); justify-content: flex-end; flex-wrap: wrap; margin-top: var(--space-4); }
+#an-msg.ok { color: var(--positive-strong); border-color: rgba(70, 176, 168, 0.4); background: rgba(70, 176, 168, 0.1); }

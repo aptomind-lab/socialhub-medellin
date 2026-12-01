@@ -75,6 +75,8 @@ app.use('/api/genealogy', require('./routes/genealogy'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/distribution', require('./routes/distribution'));
 app.use('/api/tour', require('./routes/tour'));
+app.use('/api/announcements', require('./routes/announcements'));
+require('./utils/usage').backfillOnce();
 
 app.get('/g/:token', (req, res) => {
   const db = require('./db');
@@ -143,6 +145,10 @@ setInterval(runColorScheduler, 60 * 60 * 1000);
 // Seguimiento: envía cada minuto los toques programados que ya vencieron.
 try { require('./utils/seguimiento').startScheduler(); }
 catch (e) { console.error('[seguimiento] no pudo iniciar el scheduler:', e.message); }
+
+// Comunicados del Líder Supremo: envío en segundo plano a todos los usuarios (retoma los que quedaron a medias).
+try { require('./utils/announcements').startScheduler(); }
+catch (e) { console.error('[comunicados] no pudo iniciar el envío:', e.message); }
 
 // Distribución: envía por correo los toques del protocolo (día 1, 3, 7, 14, 21 y 28) de los clientes con correo.
 try { require('./utils/distribution_mail').startScheduler(); }

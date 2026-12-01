@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const db = require('../db');
+const usage = require('../utils/usage');
 
 function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
@@ -19,6 +20,7 @@ function requireAuth(req, res, next) {
     // bloquea cualquier interacción. Solo rechazamos cuando el usuario no existe.
     if (!user) return res.status(401).json({ error: 'Usuario no disponible' });
     req.user = user;
+    usage.touch(user.id); // día de uso (una escritura por persona al día)
     next();
   } catch (err) {
     return res.status(401).json({ error: 'Token inválido o expirado' });

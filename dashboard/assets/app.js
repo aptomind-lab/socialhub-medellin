@@ -1375,6 +1375,7 @@
         return;
       }
       root.innerHTML = renderBreakdownView(data);
+      if (me.role === 'lider_supremo') await renderUserStats(root, 'prepend');
     } catch (err) { handleErr(err); }
   }
 
@@ -1878,7 +1879,87 @@
     cachedProductiveLeaders = data.users.filter(isMesaOwner);
     cachedUsersList = data.users;
     renderUsersTable();
+    if (me.role === 'lider_supremo') { renderUserStats($('users-stats')); loadAnnouncements(); }
   }
+
+  // ============ Líder Supremo: cifras de usuarios y correo a todos ============
+  const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtDay = (d) => { const [y, m, dd] = String(d).split('-'); return `${parseInt(dd, 10)} ${MONTHS_SHORT_ES[parseInt(m, 10) - 1].toLowerCase()} ${y}`; };
+  function userStatsHtml(st) {
+    const monthName = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][parseInt(st.month.slice(5), 10) - 1];
+    return `<div class="kpi-grid kpi-grid--2">
+        <article class="kpi"><div class="overline">Registrados</div><div class="kpi-label">Usuarios en la plataforma</div><div class="kpi-value">${st.registered}</div><div class="kpi-sub">${st.active_accounts} con la cuenta activa</div></article>
+        <article class="kpi"><div class="overline">Uso de ${monthName}</div><div class="kpi-label">Entraron al menos una vez este mes</div><div class="kpi-value">${st.used_month}</div><div class="kpi-sub">${st.used_pct}% de los registrados</div></article>
+      </div>
+      <p class="hint stats-note">Cuenta a quien entró a la plataforma al menos un día del mes.${st.tracking_since ? ` El registro de entradas empezó el ${fmtDay(st.tracking_since)}; los días anteriores se calculan con la actividad que dejó cada persona (mensajes, XP y escaneos).` : ''}</p>`;
+  }
+  async function renderUserStats(box, mode = 'replace') {
+    if (!box) return;
+    try {
+      const st = await api('/api/users/stats');
+      if (mode === 'prepend') box.insertAdjacentHTML('afterbegin', `<div class="user-stats">${userStatsHtml(st)}</div>`);
+      else { box.innerHTML = userStatsHtml(st); box.hidden = false; }
+    } catch (e) { /* las cifras son un extra: si fallan, la pantalla sigue */ }
+  }
+
+  let announceTimer = null;
+  async function loadAnnouncements() {
+    clearTimeout(announceTimer);
+    try {
+      const d = await api('/api/announcements');
+      $('announce-panel').hidden = !d.announcements.length;
+      $('announce-list').innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Asunto</th><th>Fecha</th><th>Estado</th><th>Enviados</th><th>Fallidos</th></tr></thead><tbody>${d.announcements.map((a) => `<tr>
+        <td>${escHtml(a.subject)}</td><td>${escHtml(String(a.created_at).slice(0, 16))}</td>
+        <td>${a.status === 'sending' ? '<span class="tag gold">Enviando…</span>' : '<span class="tag green">Terminado</span>'}</td>
+        <td>${a.sent} de ${a.total}${a.skipped ? ` <span class="muted">(${a.skipped} omitidos)</span>` : ''}</td><td>${a.failed || '—'}</td></tr>`).join('')}</tbody></table></div>`;
+      if (d.announcements.some((a) => a.status === 'sending') && document.querySelector('.view.active[data-view="users"]')) announceTimer = setTimeout(loadAnnouncements, 4000);
+    } catch (e) { /* silencioso */ }
+  }
+  async function openAnnounce() {
+    openModal('Enviar correo a todos los usuarios', `<form id="announce-form" novalidate>
+      <p class="hint">Escríbelo a mano: sale con el nombre y la identidad de la plataforma. Usa <code>{nombre}</code> para poner el primer nombre de cada persona. Cada correo trae un enlace para dejar de recibir comunicados y las respuestas te llegan a ti.</p>
+      <div class="field"><label for="an-subject">Asunto</label><input id="an-subject" maxlength="150" placeholder="Ej. Novedades en tu plataforma" /></div>
+      <div class="field"><label for="an-body">Mensaje</label><textarea id="an-body" rows="12" maxlength="8000" placeholder="Hola {nombre},"></textarea></div>
+      <label class="an-check"><input type="checkbox" id="an-inactive" checked /><span>Incluir usuarios con la cuenta desactivada</span></label>
+      <p class="hint" id="an-count">Calculando destinatarios…</p>
+      <div id="an-msg" class="error" hidden></div>
+      <div class="an-actions"><button type="button" class="ghost-btn" id="an-test">Enviarme una prueba</button><button type="submit" class="primary" id="an-send">Enviar a todos</button></div>
+    </form>`);
+    refreshAnnounceCount();
+  }
+  let announceCount = 0;
+  async function refreshAnnounceCount() {
+    const el = $('an-count'); if (!el) return;
+    try {
+      const p = await api('/api/announcements/preview' + qs({ include_inactive: $('an-inactive').checked ? '1' : '0' }));
+      announceCount = p.recipients;
+      const sk = p.skipped; const skipped = sk.invalid + sk.suppressed + sk.optout + sk.duplicate;
+      el.innerHTML = `Se enviará a <strong>${p.recipients}</strong> de ${p.users} usuarios${skipped ? ` <span class="muted">(se omiten ${skipped}: sin correo válido, repetidos, rebotados o dados de baja)</span>` : ''}.`;
+    } catch (e) { el.textContent = 'No se pudo calcular los destinatarios.'; }
+  }
+  function announceBody() { return { subject: $('an-subject').value, body: $('an-body').value, include_inactive: $('an-inactive').checked }; }
+  function announceMsg(text, ok) { const m = $('an-msg'); m.textContent = text; m.hidden = !text; m.classList.toggle('ok', !!ok); }
+  document.addEventListener('change', (e) => { if (e.target.id === 'an-inactive') refreshAnnounceCount(); });
+  document.addEventListener('click', async (e) => {
+    if (e.target.id === 'announce-btn') return openAnnounce();
+    if (e.target.id === 'an-test') {
+      e.target.disabled = true; announceMsg('');
+      try { const r = await api('/api/announcements/test', { method: 'POST', body: JSON.stringify(announceBody()) }); announceMsg(`Te enviamos una prueba a ${r.to}.`, true); }
+      catch (err) { announceMsg(err.message); }
+      e.target.disabled = false;
+    }
+  });
+  document.addEventListener('submit', async (e) => {
+    if (e.target.id !== 'announce-form') return;
+    e.preventDefault(); announceMsg('');
+    const btn = $('an-send');
+    const b = announceBody();
+    if (!b.subject.trim() || !b.body.trim()) return announceMsg('Escribe el asunto y el mensaje.');
+    if (!confirm(`Se enviará a ${announceCount} usuarios y no se puede deshacer. ¿Enviar ahora?\n\nTip: usa «Enviarme una prueba» para ver cómo se ve.`)) return;
+    btn.disabled = true;
+    try { const r = await api('/api/announcements', { method: 'POST', body: JSON.stringify(b) }); closeModal(); alert(`Listo: se está enviando a ${r.total} usuarios. Verás el avance en «Correos enviados a todos».`); loadAnnouncements(); }
+    catch (err) { announceMsg(err.message); btn.disabled = false; }
+  });
 
   // Pinta la tabla de Usuarios a partir de cachedUsersList (ya traída del
   // backend con los filtros de rol/módulo), aplicando además el filtro de
@@ -3787,6 +3868,7 @@ async function loadEvents() {
       });
       // Botón de desactivación masiva: solo para Líder de Sistema.
       $('deactivate-all-users').hidden = me.role !== 'system_leader';
+      $('announce-btn').hidden = me.role !== 'lider_supremo';
 
       // Si el rol no es productive_leader/module_leader/system_leader, quitar la vista de team
       // pero distributor no llega aquí (no tiene login normalmente)

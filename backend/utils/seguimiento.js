@@ -493,7 +493,7 @@ function renderBodyHtml(text) {
   return out.replace(/\r?\n/g, '<br>');
 }
 
-function buildHtml(bodyText, { unsubUrl, brandName = B.PLATFORM_NAME, footerNote = '' }) {
+function buildHtml(bodyText, { unsubUrl, brandName = B.PLATFORM_NAME, footerNote = '', unsubIntro = 'Si no quieres recibir más recordatorios,' }) {
   const bodyHtml = renderBodyHtml(bodyText);
   return `<!DOCTYPE html>
 <html lang="es"><head><meta charset="UTF-8"><title>${esc(brandName)}</title></head>
@@ -504,7 +504,7 @@ function buildHtml(bodyText, { unsubUrl, brandName = B.PLATFORM_NAME, footerNote
         <tr><td style="padding:28px 36px 0 36px;font-size:11px;letter-spacing:6px;color:#C9A24A;text-transform:uppercase;">${esc(brandName)}</td></tr>
         <tr><td style="padding:18px 36px 8px 36px;font-size:15px;line-height:1.7;color:#E8DFC9;">${bodyHtml}</td></tr>
         <tr><td style="padding:18px 36px 28px 36px;font-size:11px;line-height:1.6;color:#8FA3B8;border-top:1px solid rgba(201,162,74,0.2);">
-          Si no quieres recibir más recordatorios, <a href="${unsubUrl}" style="color:#8FA3B8;">haz clic aquí</a>.${footerNote ? `<br><span style="font-size:10px;color:#6F8296;">${esc(footerNote)}</span>` : ''}
+          ${esc(unsubIntro)} <a href="${unsubUrl}" style="color:#8FA3B8;">haz clic aquí</a>.${footerNote ? `<br><span style="font-size:10px;color:#6F8296;">${esc(footerNote)}</span>` : ''}
         </td></tr>
       </table>
     </td></tr>

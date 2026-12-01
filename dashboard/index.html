@@ -555,10 +555,12 @@
       <!-- USERS -->
       <section class="view" data-view="users">
         <h2 class="view-title">Usuarios del sistema</h2>
+        <div id="users-stats" hidden></div>
         <article class="panel">
           <header class="panel-head">
             <h3>Listado por rol</h3>
             <div class="inline-flex-gap">
+              <button id="announce-btn" class="ghost-btn" type="button" hidden>Enviar correo a todos</button>
               <button id="deactivate-all-users" class="ghost-btn" type="button" hidden>Desactivar a todos</button>
               <button id="new-user" class="primary sm">+ Nuevo usuario</button>
             </div>
@@ -578,6 +580,10 @@
             <thead><tr><th>Nombre</th><th>Rol</th><th>Rango BHIP</th><th>Módulo</th><th>Mesa</th><th>ID BHIP</th><th>Último mensaje</th><th>Estado</th><th></th></tr></thead>
             <tbody id="users-tbody"></tbody>
           </table></div>
+        </article>
+        <article class="panel" id="announce-panel" hidden>
+          <header class="panel-head"><h3>Correos enviados a todos</h3></header>
+          <div id="announce-list"></div>
         </article>
       </section>
 
