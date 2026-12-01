@@ -64,6 +64,7 @@ app.use('/api/alerts', require('./routes/alerts'));
 app.use('/api/team', require('./routes/team'));
 app.use('/api/activity', require('./routes/activity'));
 app.use('/api/gamification', require('./routes/gamification'));
+app.use('/api/plan', require('./routes/plan'));
 app.use('/api/rankings', require('./routes/rankings'));
 app.use('/api/systems', require('./routes/systems'));
 app.use('/api/promotions', require('./routes/promotions'));

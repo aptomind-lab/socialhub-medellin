@@ -1,7 +1,7 @@
 // Motor de gamificación: racha, meta diaria de XP, protectores, niveles y logros.
 //
 // Cómo se gana y se mantiene la racha (todo se explica en la pantalla "Mi racha"):
-//   · Un DÍA CUENTA para la racha si registras tu actividad del día  O  llegas a tu meta diaria de XP.
+//   · Un DÍA CUENTA para la racha si registras tu actividad del día, cumples tu cronograma (Mi día) O llegas a tu meta diaria de XP.
 //   · Cada 7 días seguidos ganas un PROTECTOR de racha (máx. 2): si fallas un día, se usa solo.
 //   · Si fallas más días de los que cubren tus protectores, la racha vuelve a cero.
 //   · Las fechas se calculan en la hora del país del sistema del usuario.
@@ -17,6 +17,8 @@ const XP = {
   bit: 150,            // un invitado hace show al B.I.T
   firmado: 500,        // un profesional firmado
   daily_goal: 20,      // bono por cumplir la meta diaria
+  plan_task: 3,        // por cada actividad del cronograma que marcas como cumplida (máx. 8 al día, ver utils/plan.js)
+  plan_day: 15,        // bono por cumplir tu cronograma del día
 };
 const GOAL_OPTIONS = [20, 40, 80];   // Casual · Regular · Intenso
 const DEFAULT_GOAL = 40;
@@ -31,6 +33,8 @@ const XP_SOURCES = [
   { key: 'bit',            label: 'Un invitado tuyo hace show al B.I.T', xp: XP.bit,       per: 'por invitado',   where: 'Se suma solo al escanearlo' },
   { key: 'firmado',        label: 'Un invitado tuyo queda firmado', xp: XP.firmado,        per: 'por firma',      where: 'Se suma solo al firmar' },
   { key: 'daily_goal',     label: 'Cumplir tu meta diaria de XP',   xp: XP.daily_goal,     per: 'una vez al día', where: 'Automático' },
+  { key: 'plan_task',      label: 'Cumplir una actividad de tu cronograma', xp: XP.plan_task, per: 'por actividad (máx. 8 al día)', where: 'Mi día' },
+  { key: 'plan_day',       label: 'Cumplir tu cronograma del día',  xp: XP.plan_day,       per: 'una vez al día', where: 'Mi día' },
 ];
 
 const ACHIEVEMENTS = [
@@ -43,6 +47,7 @@ const ACHIEVEMENTS = [
   { key: 'streak_30',      label: 'Constante',          icon: 'star',     desc: '30 días seguidos de racha' },
   { key: 'streak_100',     label: 'Leyenda',            icon: 'crown',    desc: '100 días seguidos de racha' },
   { key: 'goal_7',         label: 'Meta cumplida x7',   icon: 'check',    desc: 'Cumple tu meta diaria de XP 7 veces' },
+  { key: 'plan_7',         label: 'Día en orden x7',    icon: 'target',   desc: 'Cumple tu cronograma del día 7 veces' },
   { key: 'books_10_week',  label: 'Máquina de books',   icon: 'books',    desc: '10 books en una semana' },
   { key: 'tiktok_5h_week', label: 'Live master',        icon: 'video',    desc: '5 horas de TikTok Live en una semana' },
   { key: 'level_5',        label: 'Nivel 5',            icon: 'chart',    desc: 'Llega al nivel 5' },
@@ -182,14 +187,15 @@ function settle(userId, today = todayFor(userId)) {
   }
 }
 
-function refreshCounters(userId, today = todayFor(userId)) {
+// keepGrant: al deshacer un día no se vuelve a regalar el protector si la persona lo recupera (evita sacar protectores marcando y desmarcando).
+function refreshCounters(userId, today = todayFor(userId), keepGrant = false) {
   const current = chainFor(userId, today);
   const s = getStreakRow(userId);
   const longest = Math.max(s.longest_streak || 0, current);
   const lastDone = db.prepare("SELECT MAX(date) AS d FROM streak_days WHERE user_id = ? AND via != 'freeze'").get(userId).d;
   let { freezes, freeze_granted_at: granted } = s;
   let freezeEarned = false;
-  if (current < granted) granted = 0; // la racha se reinició: vuelve a contar desde cero
+  if (current < granted && !keepGrant) granted = 0; // la racha se reinició: vuelve a contar desde cero
   if (current >= FREEZE_EVERY && current - granted >= FREEZE_EVERY) {
     if (freezes < MAX_FREEZES) { freezes += 1; freezeEarned = true; }
     granted = current - (current % FREEZE_EVERY);
@@ -206,6 +212,13 @@ function completeDay(userId, date, via, now = new Date()) {
   if (!r.changes) return { newly: false, streak: getStreakRow(userId).current_streak, freezeEarned: false };
   const c = refreshCounters(userId, localDate(now, tzOf(userId)));
   return { newly: true, streak: c.current, longest: c.longest, freezeEarned: c.freezeEarned };
+}
+
+// Deshace un día completado por `via` (solo si la persona desmarca lo que lo completó).
+function revokeDay(userId, date, via) {
+  const r = db.prepare('DELETE FROM streak_days WHERE user_id = ? AND date = ? AND via = ?').run(userId, date, via);
+  if (r.changes) refreshCounters(userId, todayFor(userId), true);
+  return r.changes > 0;
 }
 
 // ─────── Resumen para la pantalla ───────
@@ -317,6 +330,8 @@ function checkAchievements(userId) {
   t('streak_30', best >= 30); t('streak_100', best >= 100);
   const goals = db.prepare("SELECT COUNT(*) AS c FROM xp_events WHERE user_id = ? AND action_type = 'daily_goal'").get(userId).c;
   t('goal_7', goals >= 7);
+  const planDays = db.prepare("SELECT COUNT(*) AS c FROM xp_events WHERE user_id = ? AND action_type = 'plan_day'").get(userId).c;
+  t('plan_7', planDays >= 7);
   const lvl = levelInfo(totalXp(userId)).level;
   t('level_5', lvl >= 5); t('level_10', lvl >= 10);
   const count = (a) => db.prepare('SELECT COUNT(*) AS c FROM xp_events WHERE user_id = ? AND action_type = ?').get(userId, a).c;
@@ -392,7 +407,7 @@ module.exports = {
   XP, XP_SOURCES, ACHIEVEMENTS, GOAL_OPTIONS, DEFAULT_GOAL, MAX_FREEZES, FREEZE_EVERY,
   awardXp, totalXp, levelInfo, xpForLevel, xpOnDate, xpBetween,
   getStreak: getStreakRow, streakInfo, goalInfo, setGoal, summary, recentXp,
-  completeDay, settle, refreshCounters, checkGoal, checkAchievements,
+  completeDay, revokeDay, settle, refreshCounters, checkGoal, checkAchievements,
   unlock, getAchievements,
   onActivityRegistered, onShowScanned, onBitScanned, onFirmado,
   mondayOf, ymdAdd, todayFor, tzOf,

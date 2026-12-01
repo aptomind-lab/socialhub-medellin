@@ -305,14 +305,31 @@
           </div>
         </div>
 
+        <article class="panel pl-day" id="plan-day" aria-labelledby="plan-day-title">
+          <header class="panel-head">
+            <div><h3 id="plan-day-title">Mi día</h3><span class="muted r-sub" id="plan-day-date"></span></div>
+            <div class="goal-pick" id="plan-day-pick" role="group" aria-label="Elegir día"></div>
+          </header>
+          <div id="plan-day-body"><p class="muted">Cargando tu cronograma…</p></div>
+        </article>
+
         <div class="tab-bar" role="tablist" aria-label="Secciones de Mi racha">
-          <button type="button" class="tab-btn active" data-rtab="liga" role="tab" aria-selected="true">Liga</button>
+          <button type="button" class="tab-btn active" data-rtab="cronograma" role="tab" aria-selected="true">Mi cronograma</button>
+          <button type="button" class="tab-btn" data-rtab="liga" role="tab" aria-selected="false">Liga</button>
           <button type="button" class="tab-btn" data-rtab="logros" role="tab" aria-selected="false">Logros</button>
           <button type="button" class="tab-btn" data-rtab="latam" role="tab" aria-selected="false">Top LATAM</button>
           <button type="button" class="tab-btn" data-rtab="xp" role="tab" aria-selected="false">Cómo ganar XP</button>
         </div>
 
-        <div data-rpanel="liga">
+        <div data-rpanel="cronograma">
+          <article class="panel" id="plan-week">
+            <header class="panel-head"><h3>Mi semana</h3><button type="button" class="primary sm" data-pl="add">Agregar actividad</button></header>
+            <p class="r-hint pl-intro">Arma una vez tu semana tipo y se repite cada semana. Cada día marcas lo que cumples en «Mi día».</p>
+            <div id="plan-week-body"></div>
+          </article>
+        </div>
+
+        <div data-rpanel="liga" hidden>
           <article class="panel">
             <header class="panel-head"><h3 id="r-tier-name">Liga</h3><span class="muted r-sub" id="r-tier-ends"></span></header>
             <div class="ladder" id="r-ladder" aria-hidden="true"></div>
@@ -356,7 +373,7 @@
             <article class="panel">
               <header class="panel-head"><h3>Tu racha</h3></header>
               <ul class="how-list">
-                <li>Un día cuenta si <strong>registras tu actividad</strong> en Mensajes <strong>o</strong> llegas a tu <strong>meta diaria de XP</strong>.</li>
+                <li>Un día cuenta si <strong>registras tu actividad</strong> en Mensajes, <strong>cumples tu cronograma</strong> <strong>o</strong> llegas a tu <strong>meta diaria de XP</strong>.</li>
                 <li>Cada <strong>7 días seguidos</strong> ganas un <strong>protector</strong> (máximo 2). Si faltas un día, se usa solo y tu racha sigue.</li>
                 <li>Si faltas más días de los que cubren tus protectores, la racha vuelve a cero. Tu mejor racha se guarda.</li>
                 <li>Los días terminan a la medianoche de la hora de tu país.</li>
@@ -371,6 +388,10 @@
               </ul>
             </article>
           </div>
+          <article class="panel">
+            <header class="panel-head"><h3>Tu cronograma</h3></header>
+            <ul class="how-list" id="how-plan"></ul>
+          </article>
           <div class="grid-2">
             <article class="panel">
               <header class="panel-head"><h3>Niveles</h3></header>
@@ -869,6 +890,7 @@
   <script src="config.js"></script>
   <script src="assets/app.js"></script>
   <script src="assets/racha.js"></script>
+  <script src="assets/cronograma.js"></script>
   <script src="assets/sysadmin.js"></script>
   <script src="assets/genealogia.js"></script>
   <script src="assets/distribucion.js"></script>

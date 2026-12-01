@@ -27,7 +27,7 @@
   };
   const icon = (name, cls = 'r-ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.award}</svg>`;
 
-  const state = { summary: null, league: null, latam: null, tab: 'liga', push: null, loaded: false };
+  const state = { summary: null, league: null, latam: null, tab: 'cronograma', push: null, loaded: false };
 
   // ───────────── Carga ─────────────
   async function load() {
@@ -35,6 +35,7 @@
       const [summary, league] = await Promise.all([MX.api('/api/gamification/me'), MX.api('/api/gamification/league')]);
       state.summary = summary; state.league = league; state.loaded = true;
       renderAll();
+      if (window.MXPlan) window.MXPlan.load();
       refreshPush();
       syncExistingSubscription();
       if (!safeGet('mx_racha_intro')) { safeSet('mx_racha_intro', '1'); showIntro(); }
@@ -65,6 +66,10 @@
     b.classList.toggle('is-cold', st.current === 0);
     b.title = st.at_risk ? `Tu racha de ${st.current} días está en riesgo: registra tu día` : (st.current ? `Racha de ${st.current} días` : 'Aún no tienes racha');
   }
+  // Tras marcar una actividad: actualiza la racha, la meta, el nivel y los logros sin recargar toda la pantalla.
+  async function refreshSummary() {
+    try { const s = await MX.api('/api/gamification/me'); state.summary = s; renderBadge(s.streak); renderHero(s); renderAchievements(s); } catch (e) { /* silencioso */ }
+  }
   async function refreshBadge() {
     try { const s = await MX.api('/api/gamification/me'); state.summary = s; renderBadge(s.streak); } catch (e) { /* silencioso */ }
   }
@@ -77,9 +82,9 @@
     requestAnimationFrame(step);
   }
   function streakMessage(st) {
-    if (st.current === 0) return 'Registra tu actividad de hoy y enciende tu racha.';
+    if (st.current === 0) return 'Cumple tu cronograma o registra tu actividad de hoy y enciende tu racha.';
     if (st.today_done) return `Racha asegurada hoy. Mañana serán ${st.current + 1} días.`;
-    return `Hoy todavía no suma. Regístrala antes de medianoche para no perder tus ${st.current} días.`;
+    return `Hoy todavía no suma. Cumple tu cronograma o registra tu actividad antes de medianoche para no perder tus ${st.current} días.`;
   }
   function renderHero(s) {
     const st = s.streak;
@@ -100,7 +105,7 @@
     const cta = $('r-cta');
     cta.hidden = st.today_done;
     $('racha-banner').hidden = !st.at_risk;
-    $('racha-banner-text').textContent = `Tu racha de ${st.current} ${st.current === 1 ? 'día' : 'días'} se apaga hoy. Registra tu actividad para mantenerla.`;
+    $('racha-banner-text').textContent = `Tu racha de ${st.current} ${st.current === 1 ? 'día' : 'días'} se apaga hoy. Cumple tu cronograma o registra tu actividad para mantenerla.`;
 
     // Meta diaria
     const g = s.goal;
@@ -227,7 +232,11 @@
     if (!g) return;
     const rows = [];
     (g.xp_gained || []).forEach((x) => {
-      const label = x.action === 'daily_activity' ? 'Registrar tu actividad del día' : x.action === 'book' ? `${x.count} book${x.count === 1 ? '' : 's'} registrado${x.count === 1 ? '' : 's'}` : x.action;
+      const src = ((state.summary || {}).xp_sources || []).find((o) => o.key === x.action);
+      const label = x.action === 'daily_activity' ? 'Registrar tu actividad del día'
+        : x.action === 'book' ? `${x.count} book${x.count === 1 ? '' : 's'} registrado${x.count === 1 ? '' : 's'}`
+        : x.action === 'plan_task' ? `${x.count} actividad${x.count === 1 ? '' : 'es'} cumplida${x.count === 1 ? '' : 's'}`
+        : (src ? src.label : x.action);
       rows.push(`<li><span>${esc(label)}</span><strong>+${x.xp} XP</strong></li>`);
     });
     if (g.goal_reached) rows.push(`<li class="win"><span>Meta del día cumplida</span><strong>+20 XP</strong></li>`);
@@ -255,7 +264,7 @@
     sheet(`
       <div class="cel-title cel-title--left">Así funciona Mi racha</div>
       <ol class="intro-steps">
-        <li><span class="intro-n" data-n="1"></span><div><strong>Cada día cuenta.</strong> Registra tu actividad del día o llega a tu meta de XP y tu racha sube. Si faltas, se reinicia.</div></li>
+        <li><span class="intro-n" data-n="1"></span><div><strong>Cada día cuenta.</strong> Cumple tu cronograma, registra tu actividad del día o llega a tu meta de XP y tu racha sube. Si faltas, se reinicia.</div></li>
         <li><span class="intro-n" data-n="2"></span><div><strong>El XP son tus puntos.</strong> Los ganas registrando books, y cuando tus invitados hacen show, B.I.T o firman. Mira la pestaña «Cómo ganar XP».</div></li>
         <li><span class="intro-n" data-n="3"></span><div><strong>Compites en una liga semanal.</strong> Cada lunes se reinicia: los mejores suben de liga y los últimos bajan.</div></li>
       </ol>
@@ -377,5 +386,5 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('celebrate').hidden) { $('celebrate').hidden = true; $('celebrate').innerHTML = ''; document.body.classList.remove('cel-open'); } });
 
-  window.MXRacha = { load, refreshBadge, celebrate, state };
+  window.MXRacha = { load, refreshBadge, refreshSummary, celebrate, selectTab, state };
 })();
