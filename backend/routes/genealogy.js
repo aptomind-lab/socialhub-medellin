@@ -30,6 +30,12 @@ router.get('/', (req, res) => {
   res.json({ ...ov, can_edit: own, people });
 });
 
+// Solo Líder Supremo: todos los árboles que la gente va llenando, conectados entre sí o no.
+router.get('/all', (req, res) => {
+  if (req.user.role !== 'lider_supremo') return res.status(403).json({ error: 'Solo el Líder Supremo puede ver todas las genealogías' });
+  res.json(G.allTrees());
+});
+
 // Solicitudes que recibí de otras personas (y a quién les doy acceso).
 router.get('/requests', (req, res) => res.json(G.requestsOf(req.user.id)));
 

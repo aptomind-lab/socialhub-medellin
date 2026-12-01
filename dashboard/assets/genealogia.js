@@ -29,7 +29,12 @@
     if (!state.data) root.innerHTML = '<p class="muted">Cargando…</p>';
     try {
       const q = `?period=${encodeURIComponent(state.period)}${state.owner ? `&owner=${encodeURIComponent(state.owner)}` : ''}`;
-      state.data = await MX.api(`/api/genealogy${q}`);
+      const isSupreme = !!(MX.me() && MX.me().role === 'lider_supremo');
+      const [data, all] = await Promise.all([
+        MX.api(`/api/genealogy${q}`),
+        isSupreme ? MX.api('/api/genealogy/all').catch(() => null) : Promise.resolve(null),
+      ]);
+      state.data = data; state.all = all;
       const real = state.data.nodes.filter((n) => !n.ghost);
       if (!state.seeded) { // árboles grandes: se abren 3 niveles; el resto se abre tocando el círculo de cada persona
         if (real.length > 60) real.filter((n) => n.depth >= 3).forEach((n) => state.collapsed.add(n.parent_key));
@@ -49,6 +54,7 @@
     const d = state.data; const root = $('gn-root');
     const empty = d.nodes.filter((n) => !n.ghost).length === 0;
     root.innerHTML = `
+      ${allTrees()}
       ${toolbar(d)}
       ${d.can_edit ? '' : `<div class="gn-viewing">Estás viendo la genealogía de <strong>${esc(d.owner.full_name)}</strong> (${esc(d.owner.role_label)}). Solo lectura: ves lo que esa persona ve.</div>`}
       ${d.can_edit ? requestsBanner(d) : ''}
@@ -75,6 +81,27 @@
       ${details(d)}
       ${followPanel(d)}`;
     drawGraph();
+  }
+
+  // Solo Líder Supremo: todos los árboles que la gente va llenando (no tienen que estar conectados entre sí).
+  function allTrees() {
+    const a = state.all;
+    if (!a) return '';
+    const t = a.totals;
+    const cards = a.trees.map((x) => {
+      const where = [x.system_name, x.module_number ? `Módulo ${x.module_number}` : ''].filter(Boolean).join(' · ');
+      const fresh = x.added_24h ? `<span class="gn-all-new">+${num(x.added_24h)} hoy</span>` : (x.added_7d ? `<span class="gn-all-new is-week">+${num(x.added_7d)} esta semana</span>` : '');
+      return `<button type="button" class="gn-all-card${String(x.owner_id) === String(state.owner) ? ' is-current' : ''}" data-gn="open-tree" data-owner="${x.owner_id}">
+        <span class="gn-all-top"><strong>${esc(x.full_name)}</strong>${fresh}</span>
+        <span class="gn-all-sub muted">${esc(x.bhip_id || '')} · ${esc(x.role_label)}${where ? ` · ${esc(where)}` : ''}</span>
+        <span class="gn-all-nums"><span><b>${num(x.people)}</b> ${x.people === 1 ? 'persona' : 'personas'}</span><span class="gn-all-l"><b>${num(x.left)}</b> izq.</span><span class="gn-all-r"><b>${num(x.right)}</b> der.</span></span>
+        <span class="gn-all-sub muted">${num(x.accepted)} ${x.accepted === 1 ? 'comparte' : 'comparten'} sus datos${x.pending ? ` · ${num(x.pending)} por responder` : ''}${x.last_activity ? ` · Última actividad ${esc(ago(x.last_activity))}` : ''}</span>
+      </button>`;
+    }).join('');
+    return `<details class="panel gn-all" id="gn-all"${state.allOpen === false ? '' : ' open'}>
+      <summary><span class="gn-all-title">Todas las genealogías</span><span class="muted">${num(t.trees)} ${t.trees === 1 ? 'árbol' : 'árboles'} · ${num(t.people)} ${t.people === 1 ? 'persona' : 'personas'}${t.added_7d ? ` · +${num(t.added_7d)} esta semana` : ''}</span></summary>
+      ${a.trees.length ? `<p class="r-hint">Aparecen aquí conforme cada persona llena su genealogía, estén conectadas entre sí o no. Toca una para verla (solo lectura).</p><div class="gn-all-grid">${cards}</div>` : '<p class="muted">Todavía nadie ha empezado su genealogía. Cuando alguien agregue a su primera persona, aparecerá aquí.</p>'}
+    </details>`;
   }
 
   function toolbar(d) {
@@ -570,7 +597,10 @@
       try { await MX.api('/api/genealogy/goals', { method: 'PUT', body: JSON.stringify(body) }); await load(); } catch (err) { alert(err.message); }
     }
   });
-  document.addEventListener('toggle', (e) => { if (e.target && e.target.id === 'gn-more') state.moreOpen = e.target.open; }, true);
+  document.addEventListener('toggle', (e) => {
+    if (e.target && e.target.id === 'gn-more') state.moreOpen = e.target.open;
+    if (e.target && e.target.id === 'gn-all') state.allOpen = e.target.open;
+  }, true);
 
   document.addEventListener('click', async (e) => {
     const bell = e.target.closest('#notif-bell');
@@ -597,6 +627,13 @@
     if (t.dataset.slot !== undefined) { await doSlot(t.dataset.slot, t.dataset.side); return; }
     if (t.dataset.key) { if (state.mode) return; state.selected = state.selected === t.dataset.key ? null : t.dataset.key; drawGraph(); return; }
     const d = state.data; const a = t.dataset.gn;
+    if (a === 'open-tree') {
+      state.owner = t.dataset.owner === String(MX.me().id) ? '' : t.dataset.owner;
+      state.collapsed.clear(); state.seeded = false; state.selected = null; state.mode = null; state.data = null; state.fitted = false;
+      await load(false);
+      const st = $('gn-stage'); if (st) st.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
     if (a === 'close') { state.selected = null; drawGraph(); }
     if (a === 'cancel') { state.mode = null; drawGraph(); }
     if (a === 'expand') { state.collapsed.clear(); drawGraph(); fit(false); }

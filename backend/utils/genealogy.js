@@ -522,7 +522,52 @@ function peopleWithTrees(visibleIds, exceptId) {
     WHERE n.owner_id IN (${ids.join(',')}) GROUP BY u.id ORDER BY u.full_name`).all();
 }
 
+// Líder Supremo: TODOS los árboles que se están llenando (estén o no conectados entre sí), del más reciente al más antiguo.
+function allTrees(now = new Date()) {
+  const rows = db.prepare('SELECT owner_id, id, parent_id, side, link_status, user_id, created_at, updated_at FROM geneal_nodes').all();
+  const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+  const dayAgo = new Date(now.getTime() - 86400000).toISOString().slice(0, 19).replace('T', ' ');
+  const byOwner = new Map();
+  rows.forEach((r) => { if (!byOwner.has(r.owner_id)) byOwner.set(r.owner_id, []); byOwner.get(r.owner_id).push(r); });
+  const users = new Map(db.prepare(`
+    SELECT u.id, u.full_name, u.role, u.distributor_code, s.nombre AS system_name, m.number AS module_number
+    FROM users u LEFT JOIN systems s ON s.id = u.system_id LEFT JOIN modules m ON m.id = u.module_id`).all().map((u) => [u.id, u]));
+  const trees = [];
+  byOwner.forEach((list, ownerId) => {
+    const u = users.get(ownerId);
+    if (!u) return;
+    const byId = new Map(list.map((n) => [n.id, n]));
+    const sideOf = (n, guard = 0) => { // lado de la raíz del que cuelga
+      if (guard > 5000) return null;
+      if (!n.parent_id) return n.side;
+      const p = byId.get(n.parent_id);
+      return p ? sideOf(p, guard + 1) : null;
+    };
+    const t = {
+      owner_id: ownerId, full_name: u.full_name, role_label: ROLE_LABELS[u.role] || u.role, bhip_id: u.distributor_code,
+      system_name: u.system_name || null, module_number: u.module_number || null,
+      people: list.length, left: 0, right: 0, accepted: 0, pending: 0, unlinked: 0, added_24h: 0, added_7d: 0, started: null, last_activity: null,
+    };
+    list.forEach((n) => {
+      const s = sideOf(n); if (s === 'L') t.left += 1; else if (s === 'R') t.right += 1;
+      if (n.user_id) { if (n.link_status === 'accepted') t.accepted += 1; else if (n.link_status === 'pending') t.pending += 1; } else t.unlinked += 1;
+      if (n.created_at > dayAgo) t.added_24h += 1;
+      if (n.created_at > weekAgo) t.added_7d += 1;
+      if (!t.started || n.created_at < t.started) t.started = n.created_at;
+      const last = n.updated_at > n.created_at ? n.updated_at : n.created_at;
+      if (!t.last_activity || last > t.last_activity) t.last_activity = last;
+    });
+    trees.push(t);
+  });
+  trees.sort((a, b) => (b.last_activity || '').localeCompare(a.last_activity || '') || b.people - a.people);
+  return {
+    trees,
+    totals: { trees: trees.length, people: trees.reduce((s, t) => s + t.people, 0), added_7d: trees.reduce((s, t) => s + t.added_7d, 0), added_24h: trees.reduce((s, t) => s + t.added_24h, 0) },
+  };
+}
+
 module.exports = {
+  allTrees,
   KINDS, KIND_LABEL, PERIODS, MAX_NODES, MIN_BOOKS_FOR_RATE,
   cleanBhip, lookup, nodesOf, compose, addNode, updateNode, moveNode, removeNode,
   requestsOf, respond, reinvite, goalsOf, setGoals, periodRange, activityByUser, conversion,
