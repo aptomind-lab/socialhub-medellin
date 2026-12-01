@@ -25,12 +25,6 @@ router.put('/series/:series', writeLimiter, (req, res) => {
 router.delete('/series/:series', writeLimiter, (req, res) => res.json(P.deleteSeries(req.user.id, String(req.params.series))));
 router.delete('/items/:id', writeLimiter, (req, res) => res.json(P.deleteItem(req.user.id, parseInt(req.params.id, 10))));
 
-router.post('/starter', writeLimiter, (req, res) => {
-  const r = P.starter(req.user.id);
-  if (r.error) return fail(res, r);
-  res.status(201).json(r);
-});
-
 // Marcar o desmarcar una actividad de hoy o de ayer.
 router.post('/check', writeLimiter, (req, res) => {
   const b = req.body || {};

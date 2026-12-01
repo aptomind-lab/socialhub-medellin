@@ -2012,7 +2012,6 @@ body.cel-open { overflow: hidden; }
 
 /* Mi semana */
 .pl-intro { margin: 0 0 var(--space-4); }
-.pl-starter { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); font-size: var(--text-sm); color: var(--ink-2); }
 .pl-chips { display: none; gap: var(--space-1); margin-bottom: var(--space-3); }
 .pl-chip { flex: 1; min-height: 40px; background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--ink-muted); font-family: var(--font-mono); font-size: var(--text-xs); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
 .pl-chip.is-today { color: var(--ink); }

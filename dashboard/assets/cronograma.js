@@ -63,8 +63,7 @@
     return `<div class="pl-empty">
       <p class="pl-empty-title">Arma tu día una vez y la plataforma te dice qué hacer cada mañana.</p>
       <p class="muted">Pon tus actividades en el cronograma (workshop, working group, contenido, live…) y cada día marca lo que cumples: suma XP y cuenta para tu racha.</p>
-      <div class="pl-empty-actions"><button type="button" class="primary" data-pl="starter">Cargar un cronograma sugerido</button><button type="button" class="ghost-btn" data-pl="open-week">Armarlo yo</button></div>
-      <p class="muted pl-empty-note">El sugerido es de lunes a viernes y lo puedes cambiar como quieras.</p>
+      <div class="pl-empty-actions"><button type="button" class="primary" data-pl="open-week">Armar mi cronograma</button></div>
     </div>`;
   }
 
@@ -172,7 +171,6 @@
     }).join('');
     const legend = ['team', 'grow', 'follow', 'other', 'rest'].map((g) => `<span class="pl-key pl-g-${g}"><i></i>${GROUPS[g]}</span>`).join('');
     box.innerHTML = `
-      ${d.items.length ? '' : '<div class="pl-starter"><span>¿Quieres empezar rápido? Carga un cronograma sugerido de lunes a viernes y ajústalo.</span><button type="button" class="ghost-btn" data-pl="starter">Cargar sugerido</button></div>'}
       <div class="pl-chips" role="tablist" aria-label="Día de la semana">${chips}</div>
       <div class="pl-week">${cols}</div>
       <div class="pl-legend" aria-label="Colores">${legend}</div>`;
@@ -278,12 +276,6 @@
     } catch (e) { const err = $('pl-err'); if (err) { err.textContent = e.message; err.hidden = false; } }
   }
 
-  async function loadStarter(btn) {
-    btn.disabled = true;
-    try { await MX.api('/api/plan/starter', { method: 'POST' }); await load(); }
-    catch (e) { btn.disabled = false; state.note = e.message; renderDay(); }
-  }
-
   function goWeek() {
     if (window.MXRacha) window.MXRacha.selectTab('cronograma');
     const w = $('plan-week'); if (w) w.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -307,7 +299,6 @@
     switch (ds.pl) {
       case 'add': return openForm(null, ds.day !== undefined ? parseInt(ds.day, 10) : state.selDay);
       case 'edit': return openForm(state.data.items.find((i) => i.id === parseInt(ds.id, 10)));
-      case 'starter': return loadStarter(t);
       case 'open-week': return goWeek();
       case 'del-one': return remove('one');
       case 'del-series': return remove('series');

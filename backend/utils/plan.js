@@ -39,10 +39,6 @@ const PRESET = Object.fromEntries(PRESETS.map((p) => [p.key, p]));
 const groupOf = (preset) => (preset && PRESET[preset] ? PRESET[preset].group : 'other');
 const isRest = (preset) => groupOf(preset) === 'rest';
 
-// Cronograma sugerido (lunes a viernes) para quien empieza de cero.
-const STARTER = ['plan', 'workshop', 'content', 'oneone', 'scripts', 'wg', 'sleep'];
-const STARTER_TIMES = { plan: hm(8, 30), workshop: hm(9, 30), content: hm(11), oneone: hm(14), scripts: hm(16), wg: hm(19), sleep: hm(22) };
-
 // ─────── Esquema ───────
 function ensureSchema() {
   db.exec(`
@@ -125,13 +121,6 @@ function updateSeries(userId, series, body) {
 }
 const deleteSeries = (userId, series) => ({ removed: db.prepare('DELETE FROM plan_items WHERE user_id = ? AND series = ?').run(userId, series).changes });
 const deleteItem = (userId, id) => ({ removed: db.prepare('DELETE FROM plan_items WHERE user_id = ? AND id = ?').run(userId, id).changes });
-
-// Cronograma sugerido de lunes a viernes; solo si todavía no hay nada.
-function starter(userId) {
-  if (countItems(userId)) return fail('Ya tienes actividades en tu cronograma');
-  STARTER.forEach((key) => createSeries(userId, { preset: key, start_min: STARTER_TIMES[key], dur_min: PRESET[key].dur, days: [0, 1, 2, 3, 4] }));
-  return { ok: true };
-}
 
 // ─────── Un día ───────
 function dayStats(userId, date) {
@@ -227,4 +216,4 @@ function setCheck(userId, itemId, date, done, now = new Date()) {
   })();
 }
 
-module.exports = { RULES, PRESETS, createSeries, updateSeries, deleteSeries, deleteItem, starter, overview, setCheck, dayStats, weekdayOf };
+module.exports = { RULES, PRESETS, createSeries, updateSeries, deleteSeries, deleteItem, overview, setCheck, dayStats, weekdayOf };
