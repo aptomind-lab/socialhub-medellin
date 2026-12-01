@@ -144,6 +144,10 @@ setInterval(runColorScheduler, 60 * 60 * 1000);
 try { require('./utils/seguimiento').startScheduler(); }
 catch (e) { console.error('[seguimiento] no pudo iniciar el scheduler:', e.message); }
 
+// Distribución: envía por correo los toques del protocolo (día 1, 3, 7, 14, 21 y 28) de los clientes con correo.
+try { require('./utils/distribution_mail').startScheduler(); }
+catch (e) { console.error('[distribución] no pudo iniciar el envío de correos:', e.message); }
+
 // Juego: recordatorios de racha, avisos de liga y cierre semanal de ligas.
 try { require('./utils/gam_push').startScheduler(); }
 catch (e) { console.error('[avisos] no pudo iniciar el programador:', e.message); }

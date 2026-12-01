@@ -1,8 +1,10 @@
 // Distribución: un CRM para los clientes de producto de cada distribuidor.
 //
 //   · Cada persona guarda a sus clientes, lo que compraron (producto y cantidad) y cuándo les llega.
-//   · Con la fecha de llegada se programan los toques ideales: día 1, 3, 7, 15 y 25 (para lograr relación y recompra).
-//     También puede crear toques propios.
+//   · Con la fecha de llegada se programan los toques ideales: día 1, 3, 7, 14, 21 y 28 (para lograr relación y recompra).
+//     También puede crear toques propios. Cada toque trae un mensaje preestablecido por día y por producto
+//     (utils/distribution_messages.js) que se envía por WhatsApp o, si el cliente tiene correo, también por correo
+//     (a mano o automático; utils/distribution_mail.js).
 //   · Ve cuántos clientes y productos distribuye cada persona de su genealogía que aceptó compartir sus datos
 //     (solo cifras: nunca los nombres ni teléfonos de los clientes de otra persona).
 //   · Calcula un aproximado del BV mensual si todo el equipo diera el seguimiento ideal a cada cliente.
@@ -12,9 +14,10 @@
 const db = require('../db');
 const B = require('./brand');
 const { localDate } = require('./tz');
+const M = require('./distribution_messages');
 
 const MARKETS = { US: 'Estados Unidos', CA: 'Canadá', CO: 'Colombia', MX: 'México' };
-const TOUCH_DAYS = [1, 3, 7, 15, 25];                      // seguimiento ideal, contado desde que le llega el producto
+const TOUCH_DAYS = M.TOUCH_DAYS;                            // seguimiento ideal (1, 3, 7, 14, 21 y 28), contado desde que le llega el producto
 const ACTIVE_WINDOW_DAYS = 60;                              // cliente activo: compró en los últimos 60 días
 const MAX_CUSTOMERS = 2000;
 const STALE_DAYS = 7;                                       // un toque con más de 7 días de atraso al crear el pedido ya no se programa
@@ -53,9 +56,43 @@ function ensureSchema() {
     CREATE INDEX IF NOT EXISTS idx_dist_touches_owner ON dist_touches(owner_id, done_at, due_on);
     CREATE TABLE IF NOT EXISTS dist_goals (
       owner_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, month_bv_goal REAL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS dist_meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS dist_templates (
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day INTEGER NOT NULL,
+      subject TEXT, whatsapp TEXT, body TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (owner_id, day));
   `);
+  const addColumn = (table, col, ddl) => { if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`); };
+  addColumn('dist_customers', 'email_touches', 'INTEGER NOT NULL DEFAULT 1');   // 1 = se le envían los toques por correo
+  addColumn('dist_customers', 'unsub_token', 'TEXT');                           // enlace de baja del cliente
+  addColumn('dist_touches', 'emailed_at', 'TEXT');                              // cuándo se le envió por correo
+  addColumn('dist_touches', 'done_via', 'TEXT');                                // 'email' si el correo cerró el toque
+  addColumn('dist_touches', 'email_attempts', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('dist_touches', 'email_error', 'TEXT');
+  addColumn('dist_touches', 'custom_message', 'TEXT');                          // texto de WhatsApp ajustado para este toque
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_dist_customers_unsub ON dist_customers(unsub_token)');
+  db.prepare('SELECT id FROM dist_customers WHERE unsub_token IS NULL').all()
+    .forEach((r) => db.prepare('UPDATE dist_customers SET unsub_token = ? WHERE id = ?').run(newToken(), r.id));
 }
+const newToken = () => require('crypto').randomBytes(16).toString('hex');
 ensureSchema();
+
+// Protocolo anterior (15 y 25) → nuevo (14, 21 y 28): una sola vez, los toques que aún no se hacen se reprograman.
+// Los que ya se hicieron se conservan como historial.
+function migrateTouchProtocol() {
+  if (db.prepare("SELECT 1 FROM dist_meta WHERE key = 'protocol_1_3_7_14_21_28'").get()) return;
+  const sel = db.prepare('SELECT o.id, o.customer_id, o.owner_id, o.arrival_date FROM dist_orders o JOIN dist_customers c ON c.id = o.customer_id AND c.archived = 0').all();
+  db.transaction(() => {
+    db.prepare('DELETE FROM dist_touches WHERE day_offset IN (15, 25) AND done_at IS NULL').run();
+    sel.forEach((o) => {
+      const have = new Set(db.prepare('SELECT day_offset FROM dist_touches WHERE order_id = ? AND day_offset IS NOT NULL').all(o.id).map((t) => t.day_offset));
+      const today = localDate(new Date(), tzOf(o.owner_id));
+      TOUCH_DAYS.filter((d) => !have.has(d) && ymdAdd(o.arrival_date, d) >= ymdAdd(today, -STALE_DAYS))
+        .forEach((d) => db.prepare('INSERT INTO dist_touches (owner_id, customer_id, order_id, day_offset, due_on) VALUES (?, ?, ?, ?, ?)').run(o.owner_id, o.customer_id, o.id, d, ymdAdd(o.arrival_date, d)));
+    });
+    db.prepare("INSERT OR REPLACE INTO dist_meta (key, value) VALUES ('protocol_1_3_7_14_21_28', '1')").run();
+  })();
+}
 
 // ─────── Catálogo (nombres tal como aparecen en bhipglobal.com y bhipproducts.com) ───────
 const SEED = [
@@ -120,20 +157,27 @@ const todayOf = (userId, now = new Date()) => localDate(now, tzOf(userId));
 function ymdAdd(ymd, n) { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 const validYmd = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 function monthRange(today) { const [y, m] = today.split('-').map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); const p = (x) => String(x).padStart(2, '0'); return { from: `${y}-${p(m)}-01`, to: `${y}-${p(m)}-${p(last)}`, label: `${y}-${p(m)}` }; }
+migrateTouchProtocol();
 const defaultMarket = (userId) => { const c = B.brandOfUser(userId).country; return MARKETS[c] ? c : 'CO'; };
 
 // ─────── Clientes ───────
+// Texto con saltos de línea (mensajes): conserva los párrafos y limpia lo demás.
+const cleanMultiline = (v, n) => String(v == null ? '' : v).replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, n);
 const cleanText = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 function customerFields(input, current = null) {
   const name = cleanText(input.full_name !== undefined ? input.full_name : (current && current.full_name), 120);
   if (!name) return { error: 'Escribe el nombre del cliente.' };
   const market = input.market !== undefined ? input.market : (current && current.market);
   if (!MARKETS[market]) return { error: 'Elige el país del cliente.' };
-  const email = cleanText(input.email !== undefined ? input.email : (current && current.email), 120);
+  const email = cleanText(input.email !== undefined ? input.email : (current && current.email), 120).toLowerCase();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Ese correo no parece válido.' };
+  // El correo es casi obligatorio: con él se le pueden enviar los toques. Solo se omite si se marca que no tiene.
+  const noEmail = input.no_email === true || input.no_email === 'true';
+  if (!email && !noEmail && (!current || current.email)) return { error: 'Escribe el correo del cliente para poder enviarle sus toques. Si no tiene, marca «Este cliente no tiene correo».' };
   const phone = cleanText(input.phone !== undefined ? input.phone : (current && current.phone), 30);
   const notes = cleanText(input.notes !== undefined ? input.notes : (current && current.notes), 500);
-  return { value: { full_name: name, market, email: email || null, phone: phone || null, notes: notes || null } };
+  const wants = input.email_touches !== undefined ? !!input.email_touches : (current ? !!current.email_touches : true);
+  return { value: { full_name: name, market, email: email || null, phone: phone || null, notes: notes || null, email_touches: email && wants ? 1 : 0 } };
 }
 const customerOf = (owner, id) => { const c = db.prepare('SELECT * FROM dist_customers WHERE id = ? AND owner_id = ?').get(id, owner); return c || null; };
 
@@ -142,7 +186,7 @@ function addCustomer(owner, input) {
   if (f.error) return f;
   if (db.prepare('SELECT COUNT(*) AS c FROM dist_customers WHERE owner_id = ? AND archived = 0').get(owner).c >= MAX_CUSTOMERS) return { error: `Llegaste al máximo de ${MAX_CUSTOMERS} clientes.` };
   const v = f.value;
-  const id = db.prepare('INSERT INTO dist_customers (owner_id, full_name, phone, email, market, notes) VALUES (?, ?, ?, ?, ?, ?)').run(owner, v.full_name, v.phone, v.email, v.market, v.notes).lastInsertRowid;
+  const id = db.prepare('INSERT INTO dist_customers (owner_id, full_name, phone, email, market, notes, email_touches, unsub_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(owner, v.full_name, v.phone, v.email, v.market, v.notes, v.email_touches, newToken()).lastInsertRowid;
   return { customer: customerOf(owner, id) };
 }
 function updateCustomer(owner, id, input) {
@@ -150,7 +194,7 @@ function updateCustomer(owner, id, input) {
   const f = customerFields(input, c); if (f.error) return f;
   const v = f.value;
   if (v.market !== c.market && db.prepare('SELECT 1 FROM dist_orders WHERE customer_id = ?').get(id)) return { error: 'Este cliente ya tiene pedidos: no puedes cambiarle el país.' };
-  db.prepare('UPDATE dist_customers SET full_name = ?, phone = ?, email = ?, market = ?, notes = ? WHERE id = ?').run(v.full_name, v.phone, v.email, v.market, v.notes, id);
+  db.prepare('UPDATE dist_customers SET full_name = ?, phone = ?, email = ?, market = ?, notes = ?, email_touches = ? WHERE id = ?').run(v.full_name, v.phone, v.email, v.market, v.notes, v.email_touches, id);
   return { customer: customerOf(owner, id) };
 }
 function archiveCustomer(owner, id) {
@@ -181,7 +225,7 @@ function customersOf(owner, q = '', now = new Date()) {
     const os = byC[c.id] || []; const last = os[0];
     const lastItems = last ? orderItems(last.id, c.market) : [];
     return {
-      id: c.id, full_name: c.full_name, phone: c.phone, email: c.email, market: c.market, notes: c.notes,
+      id: c.id, full_name: c.full_name, phone: c.phone, email: c.email, email_touches: !!c.email_touches, market: c.market, notes: c.notes,
       orders: os.length, repurchases: Math.max(0, os.length - 1), last_order: last ? last.ordered_on : null,
       last_products: lastItems.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.name}`),
       active: !!last && last.ordered_on >= cutoff, next_touch: nt[c.id] || null,
@@ -193,12 +237,13 @@ function customersOf(owner, q = '', now = new Date()) {
 function customerDetail(owner, id, now = new Date()) {
   const c = customerOf(owner, id); if (!c) return { error: 'Cliente no encontrado.', status: 404 };
   const today = todayOf(owner, now);
+  const ownerName = ownerCtx(owner);
   const orders = db.prepare('SELECT * FROM dist_orders WHERE customer_id = ? ORDER BY ordered_on DESC, id DESC').all(id).map((o) => {
     const items = orderItems(o.id, c.market);
-    return { ...o, items, ...orderBv(items), touches: db.prepare('SELECT * FROM dist_touches WHERE order_id = ? ORDER BY due_on, id').all(o.id).map((t) => decorate(t, c, items, today)) };
+    return { ...o, items, ...orderBv(items), touches: db.prepare('SELECT * FROM dist_touches WHERE order_id = ? ORDER BY due_on, id').all(o.id).map((t) => decorate(t, c, items, today, ownerName)) };
   });
-  const extra = db.prepare('SELECT * FROM dist_touches WHERE customer_id = ? AND order_id IS NULL ORDER BY due_on, id').all(id).map((t) => decorate(t, c, [], today));
-  return { customer: c, orders, extra_touches: extra, market_label: MARKETS[c.market], today };
+  const extra = db.prepare('SELECT * FROM dist_touches WHERE customer_id = ? AND order_id IS NULL ORDER BY due_on, id').all(id).map((t) => decorate(t, c, [], today, ownerName));
+  return { customer: c, orders, extra_touches: extra, market_label: MARKETS[c.market], today, email_blocked: !!c.email && isSuppressed(c.email) };
 }
 
 // ─────── Pedidos y toques ───────
@@ -250,27 +295,34 @@ function deleteOrder(owner, orderId) {
   return { ok: true };
 }
 
-const TOUCH_LABEL = { 1: 'Día 1 · ¿Llegó bien?', 3: 'Día 3 · Primeros días', 7: 'Día 7 · Una semana', 15: 'Día 15 · A mitad', 25: 'Día 25 · Recompra' };
-// Mensaje sugerido (el distribuidor lo adapta). Sin promesas de resultados ni de salud.
-function suggestion(touch, customer, items) {
-  const first = String(customer.full_name).split(' ')[0];
-  const prods = items.length ? items.map((i) => i.name).join(', ') : 'tu producto';
-  switch (touch.day_offset) {
-    case 1: return `Hola ${first}, ¿cómo estás? Quería confirmar que ya te llegó tu pedido (${prods}) y que todo llegó bien. ¿Tienes alguna duda para empezar a usarlo?`;
-    case 3: return `Hola ${first}, ¿cómo vas con ${prods}? Cuéntame cómo lo estás usando y, si quieres, te recuerdo la forma de prepararlo o tomarlo según la etiqueta.`;
-    case 7: return `Hola ${first}, ya llevas una semana con ${prods}. ¿Cómo te ha ido con la constancia? Cualquier pregunta me escribes con confianza.`;
-    case 15: return `Hola ${first}, vas por la mitad de tu ${prods}. ¿Cómo te has sentido con la experiencia? Si quieres, ya vamos viendo tu próximo pedido para que no se te acabe.`;
-    case 25: return `Hola ${first}, tu ${prods} está por terminarse. ¿Hacemos tu próximo pedido para que lo recibas a tiempo?`;
-    default: return touch.note ? `Hola ${first}, ${touch.note}` : `Hola ${first}, ¿cómo estás? Quería saber cómo te va con ${prods}.`;
-  }
+const ownerNameOf = (owner) => (db.prepare('SELECT full_name FROM users WHERE id = ?').get(owner) || {}).full_name || '';
+// Quién envía: su nombre y sus plantillas propias (por día). Se carga una vez por pantalla.
+function ownerCtx(owner) {
+  const tpl = {};
+  db.prepare('SELECT * FROM dist_templates WHERE owner_id = ?').all(owner).forEach((r) => { tpl[r.day] = r; });
+  return { name: ownerNameOf(owner), tpl };
 }
-function decorate(t, customer, items, today) {
+const composeFor = (oc, day, customerName, items) => M.compose(day, { customerName, ownerName: oc.name, items }, oc.tpl[M.normalizeDay(day)] || null);
+// Mensaje sugerido (el distribuidor lo adapta): versión corta para WhatsApp. Sin promesas de resultados ni de salud.
+function suggestion(touch, customer, items, oc) {
+  const first = String(customer.full_name).split(' ')[0];
+  if (touch.day_offset == null) {
+    const prods = items.length ? items.map((i) => i.name).join(', ') : 'tu producto';
+    return touch.note ? `Hola ${first}, ${touch.note}` : `Hola ${first}, ¿cómo estás? Quería saber cómo te va con ${prods}.`;
+  }
+  return composeFor(oc, touch.day_offset, customer.full_name, items).whatsapp;
+}
+const validEmail = (e) => !!e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+const isSuppressed = (email) => { try { return !!db.prepare('SELECT 1 FROM seguimiento_bajas WHERE email = ?').get(String(email || '').toLowerCase()); } catch (e) { return false; } };
+function decorate(t, customer, items, today, oc) {
   const done = !!t.done_at;
+  const canEmail = validEmail(customer.email) && !isSuppressed(customer.email);
   return {
     id: t.id, order_id: t.order_id, customer_id: t.customer_id, day_offset: t.day_offset, due_on: t.due_on, note: t.note, done, done_at: t.done_at,
-    custom: t.day_offset == null, label: t.day_offset == null ? 'Toque propio' : TOUCH_LABEL[t.day_offset],
+    done_via: t.done_via || null, emailed_at: t.emailed_at || null, can_email: canEmail, email_auto: canEmail && !!customer.email_touches,
+    custom: t.day_offset == null, label: t.day_offset == null ? 'Toque propio' : M.labelFor(t.day_offset),
     status: done ? 'done' : (t.due_on < today ? 'overdue' : (t.due_on === today ? 'today' : 'upcoming')),
-    message: suggestion(t, customer, items),
+    message: t.custom_message || suggestion(t, customer, items, oc), edited: !!t.custom_message,
   };
 }
 function touchOf(owner, id) { return db.prepare('SELECT * FROM dist_touches WHERE id = ? AND owner_id = ?').get(id, owner) || null; }
@@ -286,12 +338,50 @@ function updateTouch(owner, id, input) {
   const t = touchOf(owner, id); if (!t) return { error: 'Toque no encontrado.', status: 404 };
   const due = input.due_on ? String(input.due_on) : t.due_on;
   if (!validYmd(due)) return { error: 'Revisa la fecha del toque.' };
-  db.prepare('UPDATE dist_touches SET due_on = ?, note = ? WHERE id = ?').run(due, input.note !== undefined ? (cleanText(input.note, 200) || null) : t.note, id);
+  // `message` = texto de WhatsApp ajustado para este toque (vacío = volver al sugerido).
+  const msg = input.message !== undefined ? (cleanMultiline(input.message, M.LIMITS.whatsapp) || null) : t.custom_message;
+  db.prepare('UPDATE dist_touches SET due_on = ?, note = ?, custom_message = ? WHERE id = ?').run(due, input.note !== undefined ? (cleanText(input.note, 200) || null) : t.note, msg, id);
+  return { ok: true };
+}
+
+// ─────── Plantillas propias por día ───────
+// Cada persona puede cambiar el texto de cada día del protocolo (WhatsApp, asunto y texto del correo). Lo que no cambia
+// sigue el sugerido. Se usa en «Hoy», en el correo manual y en el correo automático.
+function templatesOf(owner) {
+  const oc = ownerCtx(owner);
+  return {
+    tokens: M.TOKENS, limits: M.LIMITS,
+    days: M.TOUCH_DAYS.map((day) => {
+      const base = M.defaultTemplate(day); const c = oc.tpl[day] || {};
+      const current = {}; M.FIELDS.forEach((f) => { current[f] = c[f] || base[f]; });
+      return { day, label: M.TOUCH_LABEL[day], default: base, current, custom: M.FIELDS.some((f) => !!c[f]),
+        sample: M.compose(day, { customerName: 'Ana', ownerName: oc.name, items: [{ name: 'Essential Man' }] }, c) };
+    }),
+  };
+}
+function setTemplate(owner, day, input) {
+  if (!M.TOUCH_DAYS.includes(day)) return { error: 'Día no válido.', status: 404 };
+  const base = M.defaultTemplate(day); const out = {};
+  for (const f of M.FIELDS) {
+    const raw = input[f] !== undefined ? input[f] : base[f];
+    const v = f === 'subject' ? cleanText(raw, M.LIMITS.subject) : cleanMultiline(raw, M.LIMITS[f]);
+    if (!v) return { error: f === 'subject' ? 'El asunto no puede estar vacío.' : f === 'whatsapp' ? 'El mensaje de WhatsApp no puede estar vacío.' : 'El texto del correo no puede estar vacío.' };
+    const bad = M.unknownTokens(v);
+    if (bad.length) return { error: `No conozco ${bad.map((b) => `{${b}}`).join(', ')}. Puedes usar: ${Object.keys(M.TOKENS).map((k) => `{${k}}`).join(', ')}.` };
+    out[f] = v === base[f] ? null : v; // si queda igual al sugerido, sigue el sugerido
+  }
+  if (M.FIELDS.every((f) => out[f] == null)) db.prepare('DELETE FROM dist_templates WHERE owner_id = ? AND day = ?').run(owner, day);
+  else db.prepare("INSERT INTO dist_templates (owner_id, day, subject, whatsapp, body) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner_id, day) DO UPDATE SET subject = excluded.subject, whatsapp = excluded.whatsapp, body = excluded.body, updated_at = datetime('now')").run(owner, day, out.subject, out.whatsapp, out.body);
+  return { ok: true };
+}
+function resetTemplate(owner, day) {
+  if (!M.TOUCH_DAYS.includes(day)) return { error: 'Día no válido.', status: 404 };
+  db.prepare('DELETE FROM dist_templates WHERE owner_id = ? AND day = ?').run(owner, day);
   return { ok: true };
 }
 function doneTouch(owner, id, input, undo = false) {
   const t = touchOf(owner, id); if (!t) return { error: 'Toque no encontrado.', status: 404 };
-  if (undo) db.prepare('UPDATE dist_touches SET done_at = NULL WHERE id = ?').run(id);
+  if (undo) db.prepare('UPDATE dist_touches SET done_at = NULL, done_via = NULL WHERE id = ?').run(id);
   else db.prepare("UPDATE dist_touches SET done_at = datetime('now'), note = COALESCE(?, note) WHERE id = ?").run(input && input.note ? cleanText(input.note, 200) : null, id);
   return { ok: true };
 }
@@ -306,13 +396,14 @@ function deleteTouch(owner, id) {
 function today(owner, now = new Date()) {
   const t = todayOf(owner, now); const horizon = ymdAdd(t, 7);
   const rows = db.prepare(`
-    SELECT t.*, c.full_name, c.phone, c.market FROM dist_touches t JOIN dist_customers c ON c.id = t.customer_id
+    SELECT t.*, c.full_name, c.phone, c.market, c.email, c.email_touches FROM dist_touches t JOIN dist_customers c ON c.id = t.customer_id
     WHERE t.owner_id = ? AND t.done_at IS NULL AND c.archived = 0 AND t.due_on <= ? ORDER BY t.due_on, t.id`).all(owner, horizon);
   const itemsCache = {};
+  const ownerName = ownerCtx(owner);
   const out = rows.map((r) => {
     const key = r.order_id || 0;
     if (!(key in itemsCache)) itemsCache[key] = r.order_id ? orderItems(r.order_id, r.market) : [];
-    const d = decorate(r, { full_name: r.full_name }, itemsCache[key], t);
+    const d = decorate(r, { full_name: r.full_name, email: r.email, email_touches: r.email_touches }, itemsCache[key], t, ownerName);
     return { ...d, customer_name: r.full_name, phone: r.phone, market: r.market, products: itemsCache[key].map((i) => i.name) };
   });
   const doneToday = db.prepare("SELECT COUNT(*) AS c FROM dist_touches WHERE owner_id = ? AND date(done_at, ?) = ?").get(owner, `${tzOf(owner)} hours`, t).c;
@@ -440,9 +531,11 @@ function projection(owner, opts = {}, now = new Date()) {
 }
 
 module.exports = {
-  MARKETS, TOUCH_DAYS, TOUCH_LABEL, ACTIVE_WINDOW_DAYS,
+  MARKETS, TOUCH_DAYS, TOUCH_LABEL: M.TOUCH_LABEL, ACTIVE_WINDOW_DAYS,
   catalog, setBv, addProduct, setProductActive,
   customersOf, customerDetail, addCustomer, updateCustomer, archiveCustomer,
   addOrder, updateOrder, deleteOrder, addTouch, updateTouch, doneTouch, deleteTouch,
   today, setGoal, overview, projection, defaultMarket,
+  orderItems, ownerNameOf, ownerCtx, composeFor, validEmail, isSuppressed, ymdAdd, todayOf, tzOf,
+  templatesOf, setTemplate, resetTemplate,
 };

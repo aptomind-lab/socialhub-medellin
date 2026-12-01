@@ -21,7 +21,7 @@
       lead: 'Cuidar a cada cliente es lo que construye relación y recompra.',
       points: [
         'Guarda a cada cliente y los productos que te compró.',
-        'Cada día verás en <strong>Hoy</strong> a quién escribirle: el día 1, 3, 7, 15 y 25 después de que le llega su pedido. Te sugerimos el mensaje y lo envías por WhatsApp con un toque.',
+        'Cada día verás en <strong>Hoy</strong> a quién escribirle: el día 1, 3, 7, 14, 21 y 28 después de que le llega su pedido. Te sugerimos el mensaje de cada día, y lo envías por WhatsApp con un toque o por correo.',
         'Mira cuántos clientes y productos mueve tu equipo (solo de quienes comparten sus datos contigo).',
         'Pon tu meta del mes y mira una <strong>estimación de tu volumen (BV)</strong>. Es una estimación para planear, no una promesa de resultados.',
       ],

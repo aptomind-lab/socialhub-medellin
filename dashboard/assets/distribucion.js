@@ -1,5 +1,5 @@
 // "Distribución": CRM de clientes de producto. Guarda a cada cliente y lo que compró, programa los toques ideales
-// (día 1, 3, 7, 15 y 25 desde que le llega el producto), muestra las cifras del equipo de la genealogía y calcula
+// (día 1, 3, 7, 14, 21 y 28 desde que le llega el producto, por WhatsApp o por correo), muestra las cifras del equipo de la genealogía y calcula
 // un aproximado del BV mensual si todo el equipo diera el seguimiento ideal. Usa el puente window.MX de app.js.
 (function () {
   const MX = window.MX;
@@ -9,9 +9,9 @@
   const num = (n, d = 0) => Number(n || 0).toLocaleString('es', { maximumFractionDigits: d });
   const bvf = (n) => `${num(n, 1)} BV`;
 
-  const TABS = [['hoy', 'Hoy'], ['clientes', 'Clientes'], ['equipo', 'Equipo'], ['proyeccion', 'Proyección'], ['catalogo', 'Catálogo']];
+  const TABS = [['hoy', 'Hoy'], ['clientes', 'Clientes'], ['mensajes', 'Mis mensajes'], ['equipo', 'Equipo'], ['proyeccion', 'Proyección'], ['catalogo', 'Catálogo']];
   const CALLING = { CO: '57', MX: '52', US: '1', CA: '1' };
-  const state = { tab: 'hoy', today: null, customers: null, q: '', overview: null, proj: null, rates: { ideal: null, baseline: null }, catalog: null, openCustomer: null };
+  const state = { tplOpen: null, tplField: null, tpl: null, tab: 'hoy', today: null, customers: null, q: '', overview: null, proj: null, rates: { ideal: null, baseline: null }, catalog: null, openCustomer: null };
 
   const fmtDate = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '') : '—');
   const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -33,6 +33,7 @@
     try {
       if (tab === 'hoy') { state.today = await MX.api('/api/distribution/today'); body.innerHTML = viewToday(state.today); }
       if (tab === 'clientes') { state.customers = (await MX.api(`/api/distribution/customers?q=${encodeURIComponent(state.q)}`)).customers; body.innerHTML = viewCustomers(); }
+      if (tab === 'mensajes') { state.tpl = await MX.api('/api/distribution/templates'); body.innerHTML = viewTemplates(state.tpl); }
       if (tab === 'equipo') { state.overview = await MX.api('/api/distribution/overview'); body.innerHTML = viewTeam(state.overview); }
       if (tab === 'proyeccion') { await loadProjection(); }
       if (tab === 'catalogo') { state.catalog = await MX.api('/api/distribution/catalog'); body.innerHTML = viewCatalog(state.catalog); }
@@ -48,13 +49,15 @@
   function touchCard(t) {
     const wa = waLink(t);
     return `<article class="ds-touch ds-touch--${t.status}" data-touch="${t.id}">
-      <div class="ds-touch-head"><div><strong>${esc(t.customer_name)}</strong><span class="muted ds-sub">${esc(t.label)}${t.products.length ? ` · ${esc(t.products.join(', '))}` : ''}</span></div>
+      <div class="ds-touch-head"><div><strong>${esc(t.customer_name)}</strong><span class="muted ds-sub">${esc(t.label)}${t.products.length ? ` · ${esc(t.products.join(', '))}` : ''}</span>${t.emailed_at ? '<span class="ds-mail ds-mail--sent">Correo enviado</span>' : (t.email_auto && !t.custom ? '<span class="ds-mail">Se enviará por correo el día del toque</span>' : '')}</div>
         <span class="ds-due ds-due--${t.status}">${t.status === 'overdue' ? `Atrasado · ${fmtDate(t.due_on)}` : t.status === 'today' ? 'Hoy' : fmtDate(t.due_on)}</span></div>
-      <p class="ds-msg">${esc(t.message)}</p>
-      <div class="ds-actions">
+      <p class="ds-msg">${esc(t.message)}</p>${t.edited ? '<span class="ds-mail">Mensaje ajustado por ti</span>' : ''}
+      <div class="ds-actions" data-edited="${t.edited ? 1 : 0}">
         <button type="button" class="primary ds-btn" data-ds="done" data-id="${t.id}">Hecho</button>
         ${wa ? `<a class="ghost-btn ds-btn" href="${wa}" target="_blank" rel="noopener" data-ds="wa" data-id="${t.id}">WhatsApp</a>` : ''}
+        ${t.can_email ? `<button type="button" class="ghost-btn ds-btn" data-ds="email" data-id="${t.id}">${t.emailed_at ? 'Reenviar correo' : 'Enviar por correo'}</button>` : ''}
         <button type="button" class="ghost-btn ds-btn" data-ds="copy" data-id="${t.id}">Copiar mensaje</button>
+        <button type="button" class="gn-mini" data-ds="edit-msg" data-id="${t.id}">Editar mensaje</button>
         <button type="button" class="gn-mini" data-ds="snooze" data-id="${t.id}">Mañana</button>
         <button type="button" class="gn-mini" data-ds="open-customer" data-id="${t.customer_id}">Ver cliente</button>
       </div></article>`;
@@ -66,9 +69,9 @@
     return `<div class="gn-tiles ds-tiles">
         <div class="gn-tile"><div class="gn-tile-h">Por hacer hoy</div><div class="gn-tile-n">${num(pend)}<small>toques</small></div><div class="gn-tile-s">${d.overdue.length ? `<span class="gn-warn">${d.overdue.length} atrasados</span> · ` : ''}${num(d.done_today)} hechos hoy</div></div>
         <div class="gn-tile"><div class="gn-tile-h">Próximos 7 días</div><div class="gn-tile-n">${num(d.upcoming.length)}<small>toques</small></div><div class="gn-tile-s">Ya programados</div></div>
-        <div class="gn-tile S"><div class="gn-tile-h">Seguimiento ideal</div><div class="gn-tile-n ds-ideal">1·3·7·15·25</div><div class="gn-tile-s">Días desde que le llega el producto</div></div>
+        <div class="gn-tile S"><div class="gn-tile-h">Seguimiento ideal</div><div class="gn-tile-n ds-ideal">1·3·7·14·21·28</div><div class="gn-tile-s">Días desde que le llega el producto</div></div>
       </div>
-      ${none ? `<article class="panel"><p class="how-p"><strong>Hoy no tienes toques pendientes.</strong></p><p class="r-hint">Cuando registres un pedido con la fecha en que le llega a tu cliente, aquí aparecen solos los toques de los días 1, 3, 7, 15 y 25, con un mensaje sugerido para cada uno.</p><button type="button" class="primary" data-ds="goto-clientes">Registrar un cliente</button></article>` : ''}
+      ${none ? `<article class="panel"><p class="how-p"><strong>Hoy no tienes toques pendientes.</strong></p><p class="r-hint">Cuando registres un pedido con la fecha en que le llega a tu cliente, aquí aparecen solos los toques de los días 1, 3, 7, 14, 21 y 28, con un mensaje sugerido para cada uno (por WhatsApp o por correo).</p><button type="button" class="primary" data-ds="goto-clientes">Registrar un cliente</button></article>` : ''}
       ${group('Atrasados', d.overdue, 'is-overdue')}${group('Para hoy', d.due_today)}${group('Próximos 7 días', d.upcoming)}`;
   }
 
@@ -90,18 +93,23 @@
     MX.openModal(c ? 'Editar cliente' : 'Agregar cliente', `<form id="ds-cform" autocomplete="off">
       <div class="field"><label for="dsc-name">Nombre</label><input id="dsc-name" maxlength="120" required value="${esc(c ? c.full_name : '')}" /></div>
       <div class="field"><label for="dsc-phone">Teléfono / WhatsApp</label><input id="dsc-phone" type="tel" inputmode="tel" maxlength="30" value="${esc(c ? c.phone || '' : '')}" placeholder="Con código de país si vive en otro país" /></div>
-      <div class="field"><label for="dsc-email">Correo (opcional)</label><input id="dsc-email" type="email" maxlength="120" value="${esc(c ? c.email || '' : '')}" /></div>
+      <div class="field"><label for="dsc-email">Correo</label><input id="dsc-email" type="email" maxlength="120" ${!c || c.email ? 'required' : ''} value="${esc(c ? c.email || '' : '')}" placeholder="Para enviarle sus toques por correo" />
+        <label class="ds-check"><input type="checkbox" id="dsc-noemail" /><span>Este cliente no tiene correo</span></label></div>
+      <div class="field ds-mailopt"><label class="ds-check"><input type="checkbox" id="dsc-mailtouches" ${!c || c.email_touches ? 'checked' : ''} /><span>Enviarle sus toques por correo automáticamente</span></label>
+        <p class="r-hint">Le llega el mensaje de cada toque (días 1, 3, 7, 14, 21 y 28) el día que toca, entre las 9 a. m. y las 7 p. m. Cada correo trae un enlace para darse de baja y sus respuestas te llegan a tu correo. Tú sigues viendo cada toque en «Hoy».</p></div>
       <div class="field"><label for="dsc-market">País del cliente</label><select id="dsc-market" ${c && c.orders ? 'disabled' : ''}>${Object.entries(markets).map(([k, l]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <p class="r-hint">Define qué productos puedes registrarle: cada país tiene su catálogo.</p></div>
       <div class="field"><label for="dsc-notes">Notas (opcional)</label><input id="dsc-notes" maxlength="500" value="${esc(c ? c.notes || '' : '')}" placeholder="Cómo lo conociste, preferencias…" /></div>
       <div id="dsc-err" class="error" hidden></div>
       <div class="gn-form-actions"><button type="submit" class="primary">Guardar</button>${c ? '<button type="button" class="ghost-btn" data-ds="archive-customer" data-id="' + c.id + '">Archivar cliente</button>' : ''}</div></form>`);
     $('ds-cform').dataset.id = c ? c.id : '';
+    const noMail = $('dsc-noemail'); const mailT = $('dsc-mailtouches'); const mailIn = $('dsc-email');
+    noMail.addEventListener('change', () => { const off = noMail.checked; mailIn.disabled = off; mailIn.required = !off && (!c || !!c.email); if (off) { mailIn.value = ''; mailT.checked = false; } mailT.disabled = off; });
     $('dsc-name').focus();
   }
   async function submitCustomer(e) {
     e.preventDefault(); const f = e.target;
-    const body = { full_name: $('dsc-name').value, phone: $('dsc-phone').value, email: $('dsc-email').value, notes: $('dsc-notes').value };
+    const body = { full_name: $('dsc-name').value, phone: $('dsc-phone').value, email: $('dsc-email').value, notes: $('dsc-notes').value, no_email: $('dsc-noemail').checked, email_touches: $('dsc-mailtouches').checked };
     if (!$('dsc-market').disabled) body.market = $('dsc-market').value;
     try {
       if (f.dataset.id) { await MX.api(`/api/distribution/customers/${f.dataset.id}`, { method: 'PATCH', body: JSON.stringify(body) }); await openCustomer(parseInt(f.dataset.id, 10)); }
@@ -115,16 +123,43 @@
     try {
       const d = await MX.api(`/api/distribution/customers/${id}`); state.openCustomer = d;
       const c = d.customer;
-      const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<button type="button" class="ds-dot ds-dot--${t.status}" data-ds="touch-info" data-id="${t.id}" title="${esc(t.label)} · ${fmtDate(t.due_on)}"><b>${t.day_offset}</b><span>${fmtDate(t.due_on)}</span></button>`).join('')}</div>`;
+      const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<button type="button" class="ds-dot ds-dot--${t.status}" data-ds="touch-info" data-id="${t.id}" title="${esc(t.label)} · ${fmtDate(t.due_on)}${t.emailed_at ? ' · enviado por correo' : ''}"><b>${t.day_offset}</b><span>${t.emailed_at ? '✉ ' : ''}${fmtDate(t.due_on)}</span></button>`).join('')}</div>`;
       const orders = d.orders.map((o) => `<article class="ds-order"><div class="ds-order-head"><div><strong>Compra ${fmtDate(o.ordered_on)}</strong><span class="muted ds-sub"> · llega ${fmtDate(o.arrival_date)}</span></div>
           <div class="ds-order-actions"><button type="button" class="gn-mini" data-ds="edit-order" data-id="${o.id}">Cambiar llegada</button><button type="button" class="gn-mini gn-mini--danger" data-ds="del-order" data-id="${o.id}">Quitar</button></div></div>
           <div class="ds-chips">${o.items.map((i) => `<span class="ds-chip">${i.qty > 1 ? `${i.qty}× ` : ''}${esc(i.name)}</span>`).join('')}</div>
           <p class="r-hint ds-bvline">${o.unknown ? 'Falta el BV de algún producto de este pedido.' : `${bvf(o.bv)}`}</p>${dots(o)}<p class="ds-dothint muted">Toca un día para marcarlo como hecho.</p></article>`).join('');
       const extra = d.extra_touches.length ? `<div class="ds-extra"><h4>Toques propios</h4>${d.extra_touches.map((t) => `<div class="ds-extra-row"><span class="ds-dot ds-dot--${t.status} ds-dot--sm"></span><span>${esc(t.note || 'Toque')} <span class="muted">· ${fmtDate(t.due_on)}</span></span>${t.done ? '' : `<button type="button" class="gn-mini" data-ds="done" data-id="${t.id}" data-reopen="${c.id}">Hecho</button>`}<button type="button" class="gn-mini gn-mini--danger" data-ds="del-touch" data-id="${t.id}">×</button></div>`).join('')}</div>` : '';
       MX.openModal(c.full_name, `<div class="ds-cust-head"><div class="muted ds-sub">${esc(d.market_label)}${c.phone ? ` · ${esc(c.phone)}` : ''}${c.email ? ` · ${esc(c.email)}` : ''}</div>${c.notes ? `<p class="r-hint">${esc(c.notes)}</p>` : ''}
+        ${mailLine(d)}
         <div class="ds-cust-actions"><button type="button" class="primary" data-ds="new-order" data-id="${c.id}">Registrar pedido</button><button type="button" class="ghost-btn" data-ds="add-touch" data-id="${c.id}">Crear toque</button><button type="button" class="ghost-btn" data-ds="edit-customer" data-id="${c.id}">Editar</button></div></div>
         ${orders || '<p class="r-hint">Aún no hay pedidos. Registra lo que compró y le programamos los toques de seguimiento.</p>'}${extra}`);
     } catch (err) { alert(err.message); }
+  }
+  // Estado del correo del cliente: activado, desactivado, sin correo o dado de baja.
+  function mailLine(d) {
+    const c = d.customer;
+    if (!c.email) return '<p class="r-hint ds-mailstate">Sin correo: agrégalo en «Editar» para enviarle sus toques por correo.</p>';
+    if (d.email_blocked) return '<p class="r-hint ds-mailstate">Este cliente pidió no recibir correos (o su correo rebotó). Sigue disponible por WhatsApp.</p>';
+    return `<p class="r-hint ds-mailstate">Toques por correo: <strong>${c.email_touches ? 'activados' : 'desactivados'}</strong> · <button type="button" class="pl-link" data-ds="toggle-mail" data-id="${c.id}">${c.email_touches ? 'Desactivar' : 'Activar'}</button></p>`;
+  }
+  // Correo de un toque: se ve y se puede editar antes de enviarlo.
+  async function emailForm(touchId) {
+    const p = await MX.api(`/api/distribution/touches/${touchId}/email`);
+    if (!p.can_send) { alert(p.reason || 'No se puede enviar el correo.'); return; }
+    MX.openModal('Enviar por correo', `<form id="ds-mform" data-id="${touchId}">
+      <p class="r-hint">Para <strong>${esc(p.to)}</strong>. Puedes cambiar el texto antes de enviarlo. Lleva el enlace para darse de baja y las respuestas te llegan a ti.${p.already_sent ? ' <strong>Ya se le envió este toque antes.</strong>' : ''}</p>
+      <div class="field"><label for="dsm-subject">Asunto</label><input id="dsm-subject" maxlength="150" required value="${esc(p.subject)}" /></div>
+      <div class="field"><label for="dsm-body">Mensaje</label><textarea id="dsm-body" rows="12" maxlength="4000" required>${esc(p.body)}</textarea></div>
+      <div id="dsm-err" class="error" hidden></div>
+      <div class="gn-form-actions"><button type="submit" class="primary" id="dsm-send">Enviar correo</button><button type="button" class="ghost-btn" onclick="MX.closeModal()">Cancelar</button></div></form>`);
+    $('dsm-body').focus();
+  }
+  async function sendEmail(e) {
+    e.preventDefault(); const f = e.target; const btn = $('dsm-send'); btn.disabled = true; $('dsm-err').hidden = true;
+    try {
+      await MX.api(`/api/distribution/touches/${f.dataset.id}/email`, { method: 'POST', body: JSON.stringify({ subject: $('dsm-subject').value, body: $('dsm-body').value }) });
+      MX.closeModal(); toast('Correo enviado'); refreshList();
+    } catch (err) { const b = $('dsm-err'); b.textContent = err.message; b.hidden = false; btn.disabled = false; }
   }
   async function refreshList() { if (state.tab === 'clientes') { await show('clientes'); } else if (state.tab === 'hoy') { await show('hoy'); } }
 
@@ -143,7 +178,7 @@
       <div class="field"><label for="dso-notes">Notas (opcional)</label><input id="dso-notes" maxlength="300" /></div>
       <div id="dso-err" class="error" hidden></div>
       <div class="gn-form-actions"><button type="submit" class="primary">Guardar pedido</button><button type="button" class="ghost-btn" data-ds="open-customer" data-id="${c.id}">Cancelar</button></div></form>`);
-    const plan = () => { const a = $('dso-arrival').value; $('ds-plan').innerHTML = a ? `<div class="ds-plan-t">Toques que se programan</div><div class="ds-line">${[1, 3, 7, 15, 25].map((n) => `<span class="ds-dot ds-dot--upcoming"><b>${n}</b><span>${fmtDate(addDays(a, n))}</span></span>`).join('')}</div>` : ''; };
+    const plan = () => { const a = $('dso-arrival').value; $('ds-plan').innerHTML = a ? `<div class="ds-plan-t">Toques que se programan</div><div class="ds-line">${[1, 3, 7, 14, 21, 28].map((n) => `<span class="ds-dot ds-dot--upcoming"><b>${n}</b><span>${fmtDate(addDays(a, n))}</span></span>`).join('')}</div>` : ''; };
     $('dso-arrival').addEventListener('input', plan); $('dso-ordered').addEventListener('input', () => { if ($('dso-arrival').value < $('dso-ordered').value) { $('dso-arrival').value = $('dso-ordered').value; plan(); } });
     plan();
   }
@@ -165,6 +200,39 @@
     MX.openModal('Crear toque', `<form id="ds-tform" data-customer="${customerId}"><div class="field"><label for="dst-note">¿Qué quieres recordar?</label><input id="dst-note" maxlength="200" required placeholder="Ej. preguntarle por el pedido de su mamá" /></div>
       <div class="field"><label for="dst-due">Fecha</label><input id="dst-due" type="date" value="${todayLocal()}" /></div><div id="dst-err" class="error" hidden></div>
       <div class="gn-form-actions"><button type="submit" class="primary">Guardar toque</button><button type="button" class="ghost-btn" data-ds="open-customer" data-id="${customerId}">Cancelar</button></div></form>`);
+  }
+
+  // ───────────── Mis mensajes ─────────────
+  function viewTemplates(tp) {
+    const toks = Object.entries(tp.tokens).map(([k, d]) => `<button type="button" class="ds-token" data-ds="token" data-token="${k}" title="${esc(d)}">{${k}}</button>`).join('');
+    const open = state.tplOpen;
+    return `<article class="panel"><p class="how-p"><strong>Tus mensajes de cada día.</strong> Cámbialos a tu estilo: se usan en «Hoy», al enviar por correo y en los correos automáticos. Lo que no cambies sigue el texto sugerido.</p>
+      <p class="r-hint">Las marcas entre llaves se reemplazan con los datos de cada cliente. Toca una para insertarla donde tengas el cursor:</p><div class="ds-tokens">${toks}</div></article>
+      ${tp.days.map((d) => `<details class="panel ds-tpl" data-day="${d.day}"${open === d.day ? ' open' : ''}>
+        <summary><strong>${esc(d.label)}</strong><span class="tag ${d.custom ? 'green' : 'gray'} tag--xs">${d.custom ? 'Personalizado' : 'Sugerido'}</span></summary>
+        <div class="field"><label for="tpl-${d.day}-whatsapp">Mensaje de WhatsApp</label><textarea id="tpl-${d.day}-whatsapp" rows="5" maxlength="${tp.limits.whatsapp}">${esc(d.current.whatsapp)}</textarea></div>
+        <div class="field"><label for="tpl-${d.day}-subject">Asunto del correo</label><input id="tpl-${d.day}-subject" maxlength="${tp.limits.subject}" value="${esc(d.current.subject)}" /></div>
+        <div class="field"><label for="tpl-${d.day}-body">Texto del correo</label><textarea id="tpl-${d.day}-body" rows="10" maxlength="${tp.limits.body}">${esc(d.current.body)}</textarea></div>
+        <p class="r-hint"><strong>Ejemplo con un cliente:</strong> ${esc(d.sample.whatsapp)}</p>
+        <div id="tpl-${d.day}-err" class="error" hidden></div>
+        <div class="gn-form-actions"><button type="button" class="primary" data-ds="save-tpl" data-id="${d.day}">Guardar</button><button type="button" class="ghost-btn" data-ds="reset-tpl" data-id="${d.day}"${d.custom ? '' : ' disabled'}>Volver al sugerido</button></div>
+      </details>`).join('')}`;
+  }
+  async function saveTemplate(day) {
+    const err = $(`tpl-${day}-err`); err.hidden = true;
+    try {
+      await MX.api(`/api/distribution/templates/${day}`, { method: 'PUT', body: JSON.stringify({ whatsapp: $(`tpl-${day}-whatsapp`).value, subject: $(`tpl-${day}-subject`).value, body: $(`tpl-${day}-body`).value }) });
+      state.tplOpen = day; await show('mensajes'); toast('Mensaje guardado');
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  }
+  // Editar el texto de WhatsApp de un toque (solo ese toque).
+  function editMessage(card, id) {
+    const p = card.querySelector('.ds-msg'); if (!p || card.querySelector('.ds-editor')) return;
+    const edited = card.querySelector('.ds-actions').dataset.edited === '1';
+    const ed = document.createElement('div'); ed.className = 'ds-editor';
+    ed.innerHTML = `<textarea rows="6" maxlength="1200" aria-label="Mensaje para este cliente"></textarea><div class="ds-actions"><button type="button" class="primary ds-btn" data-ds="save-msg" data-id="${id}">Guardar mensaje</button>${edited ? `<button type="button" class="ghost-btn ds-btn" data-ds="reset-msg" data-id="${id}">Volver al sugerido</button>` : ''}<button type="button" class="gn-mini" data-ds="cancel-msg">Cancelar</button></div>`;
+    ed.querySelector('textarea').value = p.textContent;
+    p.replaceWith(ed); ed.querySelector('textarea').focus();
   }
 
   // ───────────── Equipo ─────────────
@@ -232,10 +300,12 @@
   }
 
   // ───────────── Eventos ─────────────
+  document.addEventListener('focusin', (e) => { if (e.target.closest && e.target.closest('.ds-tpl') && /^(TEXTAREA|INPUT)$/.test(e.target.tagName)) state.tplField = e.target; });
   document.addEventListener('submit', async (e) => {
     const id = e.target && e.target.id;
     if (id === 'ds-cform') return submitCustomer(e);
     if (id === 'ds-oform') return submitOrder(e);
+    if (id === 'ds-mform') return sendEmail(e);
     if (id === 'ds-eform') {
       e.preventDefault(); const f = e.target;
       try { await MX.api(`/api/distribution/orders/${f.dataset.order}`, { method: 'PATCH', body: JSON.stringify({ arrival_date: $('dse-arrival').value }) }); await openCustomer(parseInt(f.dataset.customer, 10)); refreshList(); }
@@ -275,6 +345,15 @@
       if (a === 'open-customer') await openCustomer(id);
       if (a === 'edit-customer') { await ensureCatalogLite(); customerForm({ ...state.openCustomer.customer, orders: state.openCustomer.orders.length }); }
       if (a === 'archive-customer') { if (confirm('¿Archivar a este cliente? Dejará de aparecer y sus toques pendientes se borran.')) { await MX.api(`/api/distribution/customers/${id}`, { method: 'DELETE' }); MX.closeModal(); refreshList(); } }
+      if (a === 'email') await emailForm(id);
+      if (a === 'edit-msg') editMessage(t.closest('.ds-touch'), id);
+      if (a === 'cancel-msg') refreshList();
+      if (a === 'save-msg') { await MX.api(`/api/distribution/touches/${id}`, { method: 'PATCH', body: JSON.stringify({ message: t.closest('.ds-editor').querySelector('textarea').value }) }); toast('Mensaje guardado'); refreshList(); }
+      if (a === 'reset-msg') { await MX.api(`/api/distribution/touches/${id}`, { method: 'PATCH', body: JSON.stringify({ message: '' }) }); toast('Volvió al mensaje sugerido'); refreshList(); }
+      if (a === 'save-tpl') await saveTemplate(id);
+      if (a === 'reset-tpl') { if (confirm('¿Volver al mensaje sugerido de este día? Se pierde tu versión.')) { await MX.api(`/api/distribution/templates/${id}`, { method: 'DELETE' }); state.tplOpen = id; await show('mensajes'); toast('Volvió al sugerido'); } }
+      if (a === 'token') { const f = state.tplField; if (f && document.contains(f)) { const s = f.selectionStart ?? f.value.length; const e2 = f.selectionEnd ?? s; const tk = `{${t.dataset.token}}`; f.value = f.value.slice(0, s) + tk + f.value.slice(e2); f.focus(); f.setSelectionRange(s + tk.length, s + tk.length); } else toast('Toca primero el texto donde quieres insertarla'); }
+      if (a === 'toggle-mail') { const cu = state.openCustomer.customer; await MX.api(`/api/distribution/customers/${id}`, { method: 'PATCH', body: JSON.stringify({ email_touches: !cu.email_touches }) }); await openCustomer(id); refreshList(); }
       if (a === 'new-order') await orderForm(id);
       if (a === 'edit-order') editOrder(id);
       if (a === 'del-order') { if (confirm('¿Quitar este pedido y sus toques?')) { await MX.api(`/api/distribution/orders/${id}`, { method: 'DELETE' }); await openCustomer(state.openCustomer.customer.id); refreshList(); } }

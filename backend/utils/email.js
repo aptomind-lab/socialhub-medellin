@@ -39,7 +39,7 @@ function fromFor(brandName) {
 }
 
 // ─────── Helper genérico ───────
-async function sendViaResend({ to, subject, html, text, attachments, from }) {
+async function sendViaResend({ to, subject, html, text, attachments, from, replyTo }) {
   const r = getClient();
   if (!r) {
     console.warn(`[email] RESEND_API_KEY no configurada — omitiendo envío a ${to}`);
@@ -50,6 +50,7 @@ async function sendViaResend({ to, subject, html, text, attachments, from }) {
   }
   const payload = { from: from || FROM_ADDRESS, to, subject, html };
   if (text) payload.text = text;
+  if (replyTo) payload.reply_to = replyTo;
   if (attachments && attachments.length) payload.attachments = attachments;
   console.log(`[email] enviando "${subject}" a ${to} — html=${html?.length || 0}B, attachments=${attachments?.length || 0}`);
   const result = await r.emails.send(payload);

@@ -2079,3 +2079,30 @@ body.cel-open { overflow: hidden; }
   .pl-row.is-now .pl-tag { display: inline-block; }
 }
 @media (prefers-reduced-motion: reduce) { .pl-row.is-fresh .pl-xp { animation: none; } .pl-bar i, .pl-box, .pl-box svg { transition: none; } }
+
+/* Distribución: correo de los toques */
+.ds-check { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: var(--text-sm); color: var(--ink-2); cursor: pointer; text-transform: none; letter-spacing: 0; }
+.modal-body label.ds-check { display: flex; font-size: var(--text-sm); letter-spacing: 0; text-transform: none; color: var(--ink-2); margin-bottom: 0; }
+.ds-check input { width: 18px; height: 18px; flex-shrink: 0; margin: 0; }
+.ds-mailopt .r-hint { margin-top: var(--space-2); }
+.ds-mail { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.04em; color: var(--ink-muted); }
+.ds-mail--sent { color: var(--positive-strong); }
+.ds-mailstate { margin: var(--space-2) 0 var(--space-3); }
+#dsm-body { width: 100%; min-height: 220px; resize: vertical; line-height: 1.55; }
+#ds-mform .r-hint { margin: 0 0 var(--space-4); }
+
+/* Distribución: mensajes editables */
+.ds-editor { margin: var(--space-2) 0; }
+.ds-editor textarea { width: 100%; min-height: 150px; resize: vertical; line-height: 1.55; margin-bottom: var(--space-3); }
+.ds-tokens { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ds-token { padding: 4px 8px; background: rgba(201, 162, 74, 0.1); border: 1px solid var(--accent-border); border-radius: var(--radius-sm); color: var(--accent-strong); font-family: var(--font-mono); font-size: var(--text-xs); cursor: pointer; }
+.ds-token:hover { background: rgba(201, 162, 74, 0.18); }
+.ds-token:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ds-tpl { margin-top: var(--space-3); }
+.ds-tpl summary { display: flex; align-items: center; gap: var(--space-3); cursor: pointer; list-style: none; padding: var(--space-1) 0; }
+.ds-tpl summary::-webkit-details-marker { display: none; }
+.ds-tpl summary::before { content: '▸'; color: var(--ink-muted); transition: transform var(--dur-fast) var(--ease-out); }
+.ds-tpl[open] summary::before { transform: rotate(90deg); }
+.ds-tpl summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
+.ds-tpl[open] summary { margin-bottom: var(--space-4); }
+.ds-tpl textarea { width: 100%; line-height: 1.55; resize: vertical; }

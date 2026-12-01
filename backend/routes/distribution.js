@@ -4,10 +4,43 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { requireAuth } = require('../middleware/auth');
 const D = require('../utils/distribution');
+const Mail = require('../utils/distribution_mail');
+const db = require('../db');
+const B = require('../utils/brand');
+const { suppress } = require('../utils/seguimiento_webhook');
 
 const router = express.Router();
+
+// ───────────── PÚBLICO: baja de los correos de toques ─────────────
+// GET solo muestra la confirmación; la baja se hace por POST para que los escáneres de enlaces de los correos no den de baja
+// a nadie sin querer. La baja suprime el correo en todos los toques (igual que en Seguimiento).
+function bajaPage(res, title, msg, form, brandName = B.PLATFORM_NAME) {
+  res.type('html').send(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${brandName}</title>
+<style>body{margin:0;background:#0B1B2B;color:#F5EFE2;font-family:-apple-system,Helvetica,Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:24px}
+.c{border:1px solid #C9A24A;border-radius:14px;padding:36px;max-width:420px}h1{font-size:22px;margin:0 0 12px}p{color:#8FA3B8;line-height:1.6}
+button{margin-top:8px;padding:12px 22px;border:0;border-radius:8px;background:#C9A24A;color:#0B1B2B;font-weight:600;font-size:14px;cursor:pointer}</style>
+</head><body><div class="c"><h1>${title}</h1><p>${msg}</p>${form || ''}</div></body></html>`);
+}
+const bajaCustomer = (token) => db.prepare('SELECT c.id, c.email, u.system_id FROM dist_customers c JOIN users u ON u.id = c.owner_id WHERE c.unsub_token = ?').get(String(token || ''));
+router.get('/baja/:token', (req, res) => {
+  const c = bajaCustomer(req.params.token);
+  if (!c) return bajaPage(res.status(404), 'Enlace inválido', 'Este enlace no es válido o ya expiró.');
+  const brand = B.brandOfSystem(c.system_id).name;
+  bajaPage(res, 'Dejar de recibir mensajes', `Confirma que no quieres recibir más mensajes de seguimiento de ${brand} por correo.`, '<form method="POST"><button type="submit">Sí, darme de baja</button></form>', brand);
+});
+router.post('/baja/:token', express.urlencoded({ extended: false }), (req, res) => {
+  const c = bajaCustomer(req.params.token);
+  if (!c) return bajaPage(res.status(404), 'Enlace inválido', 'Este enlace no es válido o ya expiró.');
+  if (c.email) suppress(c.email, 'baja');
+  db.prepare('UPDATE dist_customers SET email_touches = 0 WHERE id = ?').run(c.id);
+  const brand = B.brandOfSystem(c.system_id).name;
+  bajaPage(res, 'Listo', `No recibirás más mensajes de seguimiento de ${brand} por correo.`, '', brand);
+});
+
 router.use(requireAuth);
 const writeLimiter = rateLimit({ windowMs: 60 * 1000, max: 120, message: { error: 'Demasiados cambios seguidos, espera un momento' } });
+const mailLimiter = rateLimit({ windowMs: 60 * 1000, max: 20, message: { error: 'Demasiados correos seguidos, espera un momento' } });
 const fail = (res, r) => res.status(r.status || 400).json({ error: r.error });
 const id = (v) => parseInt(v, 10);
 const isSupreme = (req) => req.user.role === 'lider_supremo';
@@ -46,6 +79,15 @@ router.patch('/orders/:id', writeLimiter, (req, res) => { const r = D.updateOrde
 router.delete('/orders/:id', writeLimiter, (req, res) => { const r = D.deleteOrder(req.user.id, id(req.params.id)); return r.error ? fail(res, r) : res.json(r); });
 router.patch('/touches/:id', writeLimiter, (req, res) => { const r = D.updateTouch(req.user.id, id(req.params.id), req.body || {}); return r.error ? fail(res, r) : res.json(r); });
 router.post('/touches/:id/done', writeLimiter, (req, res) => { const r = D.doneTouch(req.user.id, id(req.params.id), req.body || {}); return r.error ? fail(res, r) : res.json(r); });
+router.get('/templates', (req, res) => res.json(D.templatesOf(req.user.id)));
+router.put('/templates/:day', writeLimiter, (req, res) => { const r = D.setTemplate(req.user.id, id(req.params.day), req.body || {}); return r.error ? fail(res, r) : res.json(r); });
+router.delete('/templates/:day', writeLimiter, (req, res) => { const r = D.resetTemplate(req.user.id, id(req.params.day)); return r.error ? fail(res, r) : res.json(r); });
+router.get('/touches/:id/email', (req, res) => { const r = Mail.preview(id(req.params.id), req.user.id); return r.error ? fail(res, r) : res.json(r); });
+router.post('/touches/:id/email', mailLimiter, async (req, res) => {
+  const b = req.body || {};
+  const r = await Mail.sendTouchEmail(id(req.params.id), { ownerId: req.user.id, subject: b.subject, body: b.body });
+  return r.error ? fail(res, r) : res.json(r);
+});
 router.post('/touches/:id/undo', writeLimiter, (req, res) => { const r = D.doneTouch(req.user.id, id(req.params.id), {}, true); return r.error ? fail(res, r) : res.json(r); });
 router.delete('/touches/:id', writeLimiter, (req, res) => { const r = D.deleteTouch(req.user.id, id(req.params.id)); return r.error ? fail(res, r) : res.json(r); });
 
