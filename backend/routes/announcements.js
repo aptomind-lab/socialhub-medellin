@@ -35,8 +35,8 @@ router.use(requireAuth, requireRole('lider_supremo'));
 const sendLimiter = rateLimit({ windowMs: 60 * 1000, max: 6, message: { error: 'Demasiados envíos seguidos, espera un momento' } });
 const fail = (res, r) => res.status(r.status || 400).json({ error: r.error, detail: r.detail });
 
-router.get('/', (req, res) => res.json({ announcements: A.list(), limits: A.LIMITS }));
-router.get('/preview', (req, res) => res.json(A.preview(req.query.include_inactive !== '0')));
+router.get('/', (req, res) => res.json({ announcements: A.list(), totals: A.totals(), limits: A.LIMITS, roles: A.ROLES }));
+router.get('/preview', (req, res) => res.json(A.preview(req.query.include_inactive !== '0', req.query.roles)));
 router.post('/test', sendLimiter, async (req, res) => { const r = await A.sendTest(req.user, req.body); return r.error ? fail(res, r) : res.json(r); });
 router.post('/', sendLimiter, (req, res) => { const r = A.create(req.user, req.body); return r.error ? fail(res, r) : res.status(201).json(r); });
 

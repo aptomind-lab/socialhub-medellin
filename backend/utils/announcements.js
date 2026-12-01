@@ -17,6 +17,7 @@ const LIMITS = { subject: 150, body: 8000 };
 const GAP_MS = 600;
 const FOOTER = 'Recibes este correo porque tienes una cuenta en la plataforma.';
 const TOKENS = ['nombre'];
+const ROLES = ['lider_supremo', 'system_leader', 'module_leader', 'productive_leader', 'distributor'];
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS announcements (
@@ -30,6 +31,14 @@ db.exec(`
     PRIMARY KEY (announcement_id, user_id));
   CREATE TABLE IF NOT EXISTS announce_optouts (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL DEFAULT (datetime('now')));
 `);
+
+// Seguimiento de cada correo (lo llena el aviso de Resend: entregado, abierto, rebotado, queja).
+['resend_id TEXT', 'delivered_at TEXT', 'opened_at TEXT', 'open_count INTEGER NOT NULL DEFAULT 0', 'bounced_at TEXT', 'bounce_type TEXT', 'complained_at TEXT'].forEach((def) => {
+  const col = def.split(' ')[0];
+  if (!db.prepare('PRAGMA table_info(announcement_sends)').all().some((c) => c.name === col)) db.exec(`ALTER TABLE announcement_sends ADD COLUMN ${def}`);
+});
+db.exec('CREATE INDEX IF NOT EXISTS idx_ann_sends_resend ON announcement_sends(resend_id)');
+if (!db.prepare('PRAGMA table_info(announcements)').all().some((c) => c.name === 'roles')) db.exec('ALTER TABLE announcements ADD COLUMN roles TEXT'); // NULL = todos los roles
 
 const validEmail = (e) => !!e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const cleanMultiline = (v, n) => String(v == null ? '' : v).replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, n);
@@ -47,26 +56,41 @@ function verifyUnsub(userId, signature) {
 const optOut = (userId) => db.prepare('INSERT OR IGNORE INTO announce_optouts (user_id) VALUES (?)').run(userId);
 
 // ─── Destinatarios ───
-function recipients(includeInactive = true) {
-  const rows = db.prepare(`SELECT id, full_name, email, active FROM users WHERE email IS NOT NULL AND email != '' ${includeInactive ? '' : 'AND active = 1'} ORDER BY id`).all();
+// roles = lista de roles a los que va dirigido (null = todos). Cuenta el rol principal y los roles adicionales de cada persona.
+const parseRoles = (raw) => {
+  if (raw == null || raw === '') return { roles: null };
+  const list = [...new Set((Array.isArray(raw) ? raw : String(raw).split(',')).map((r) => String(r).trim()).filter(Boolean))];
+  if (!list.length) return { error: 'Elige al menos un rol.' };
+  const bad = list.filter((r) => !ROLES.includes(r));
+  if (bad.length) return { error: 'Hay un rol que no existe.' };
+  return { roles: list.length === ROLES.length ? null : list };
+};
+function recipients(includeInactive = true, roles = null) {
+  const rows = db.prepare(`SELECT id, full_name, email, active, role FROM users WHERE email IS NOT NULL AND email != '' ${includeInactive ? '' : 'AND active = 1'} ORDER BY id`).all();
   const bajas = new Set(db.prepare('SELECT email FROM seguimiento_bajas').all().map((r) => r.email));
   const outs = new Set(db.prepare('SELECT user_id FROM announce_optouts').all().map((r) => r.user_id));
   const skipped = { invalid: 0, suppressed: 0, optout: 0, duplicate: 0 };
+  const extra = {}; db.prepare('SELECT user_id, role FROM user_roles').all().forEach((r) => { (extra[r.user_id] = extra[r.user_id] || new Set()).add(r.role); });
+  const allRoles = (u) => new Set([u.role, ...(extra[u.id] || [])]);
   const seen = new Set(); const list = [];
   rows.forEach((u) => {
+    if (roles && !roles.some((r) => allRoles(u).has(r))) return; // otro rol: no es destinatario (no cuenta como omitido)
     const email = u.email.trim().toLowerCase();
     if (!validEmail(email)) { skipped.invalid += 1; return; }
     if (bajas.has(email)) { skipped.suppressed += 1; return; }
     if (outs.has(u.id)) { skipped.optout += 1; return; }
     if (seen.has(email)) { skipped.duplicate += 1; return; }
-    seen.add(email); list.push({ ...u, email });
+    seen.add(email); list.push({ ...u, email, roles: [...allRoles(u)] });
   });
   return { list, skipped };
 }
-function preview(includeInactive = true) {
-  const { list, skipped } = recipients(includeInactive);
-  const total = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
-  return { recipients: list.length, users: total, inactive_included: list.filter((u) => !u.active).length, skipped };
+function preview(includeInactive = true, rawRoles = null) {
+  const pr = parseRoles(rawRoles);
+  const everyone = recipients(includeInactive, null).list; // para mostrar cuántas personas tiene cada rol
+  const by_role = Object.fromEntries(ROLES.map((r) => [r, everyone.filter((u) => u.roles.includes(r)).length]));
+  if (pr.error) return { recipients: 0, users: db.prepare('SELECT COUNT(*) AS c FROM users').get().c, skipped: { invalid: 0, suppressed: 0, optout: 0, duplicate: 0 }, by_role, error: pr.error };
+  const { list, skipped } = recipients(includeInactive, pr.roles);
+  return { recipients: list.length, users: db.prepare('SELECT COUNT(*) AS c FROM users').get().c, inactive_included: list.filter((u) => !u.active).length, skipped, by_role };
 }
 
 // ─── Validación y envío ───
@@ -88,6 +112,7 @@ async function deliver({ subject, body }, user, replyTo, prefix = '') {
     text: `${text}\n\n—\nSi no quieres recibir más comunicados: ${url}`,
   });
   if (r && r.skipped) throw new Error('El correo no está configurado en el servidor.');
+  return (r && r.messageId) || null;
 }
 const replyOf = (userId) => { const u = db.prepare('SELECT email FROM users WHERE id = ?').get(userId); return u && validEmail(u.email) ? u.email : null; };
 
@@ -103,11 +128,12 @@ function create(actor, input) {
   const p = parse(input || {}); if (p.error) return p;
   if (db.prepare("SELECT 1 FROM announcements WHERE status = 'sending'").get()) return { error: 'Ya hay un correo enviándose. Espera a que termine.' };
   const includeInactive = input.include_inactive !== false;
-  const { list } = recipients(includeInactive);
-  if (!list.length) return { error: 'No hay destinatarios con correo válido.' };
+  const pr = parseRoles(input.roles); if (pr.error) return pr;
+  const { list } = recipients(includeInactive, pr.roles);
+  if (!list.length) return { error: 'No hay destinatarios con correo válido para esos roles.' };
   let id;
   db.transaction(() => {
-    id = db.prepare('INSERT INTO announcements (subject, body, created_by, include_inactive) VALUES (?, ?, ?, ?)').run(p.subject, p.body, actor.id, includeInactive ? 1 : 0).lastInsertRowid;
+    id = db.prepare('INSERT INTO announcements (subject, body, created_by, include_inactive, roles) VALUES (?, ?, ?, ?, ?)').run(p.subject, p.body, actor.id, includeInactive ? 1 : 0, pr.roles ? pr.roles.join(',') : null).lastInsertRowid;
     const ins = db.prepare('INSERT INTO announcement_sends (announcement_id, user_id, email) VALUES (?, ?, ?)');
     list.forEach((u) => ins.run(id, u.id, u.email));
   })();
@@ -131,7 +157,11 @@ async function processSending() {
         for (const r of pending) {
           // Quien se dio de baja (o rebotó) mientras se enviaba ya no recibe el correo.
           if (suppressed.has(r.email) || db.prepare('SELECT 1 FROM announce_optouts WHERE user_id = ?').get(r.user_id)) { mark.run('skipped', null, a.id, r.user_id); continue; }
-          try { await deliver(a, { id: r.user_id, full_name: r.full_name, email: r.email }, reply); mark.run('sent', null, a.id, r.user_id); }
+          try {
+            const rid = await deliver(a, { id: r.user_id, full_name: r.full_name, email: r.email }, reply);
+            mark.run('sent', null, a.id, r.user_id);
+            if (rid) db.prepare('UPDATE announcement_sends SET resend_id = ? WHERE announcement_id = ? AND user_id = ?').run(rid, a.id, r.user_id);
+          }
           catch (e) { mark.run('failed', String(e.message || e).slice(0, 300), a.id, r.user_id); }
           await new Promise((ok) => setTimeout(ok, GAP_MS));
         }
@@ -143,15 +173,32 @@ async function processSending() {
 }
 
 function list(limit = 15) {
-  return db.prepare(`SELECT a.id, a.subject, a.status, a.created_at, a.finished_at, u.full_name AS created_by_name,
+  return db.prepare(`SELECT a.id, a.subject, a.status, a.roles, a.created_at, a.finished_at, u.full_name AS created_by_name,
       (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id) AS total,
       (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id AND s.status = 'sent') AS sent,
       (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id AND s.status = 'failed') AS failed,
-      (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id AND s.status = 'skipped') AS skipped
+      (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id AND s.status = 'skipped') AS skipped,
+      (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id AND s.delivered_at IS NOT NULL) AS delivered,
+      (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id AND s.opened_at IS NOT NULL) AS opened,
+      (SELECT COUNT(*) FROM announcement_sends s WHERE s.announcement_id = a.id AND s.bounced_at IS NOT NULL) AS bounced
     FROM announcements a LEFT JOIN users u ON u.id = a.created_by ORDER BY a.id DESC LIMIT ?`).all(limit);
+}
+
+// Totales de todos los comunicados. Entregados, abiertos y rebotados llegan por el aviso (webhook) de Resend:
+// `tracking` indica si ya llegó alguno, para no mostrar ceros engañosos si el aviso no está configurado.
+function totals() {
+  const c = (where) => db.prepare(`SELECT COUNT(*) AS c FROM announcement_sends WHERE ${where}`).get().c;
+  const sent = c("status = 'sent'");
+  const delivered = c('delivered_at IS NOT NULL');
+  const opened = c('opened_at IS NOT NULL');
+  const bounced = c('bounced_at IS NOT NULL');
+  const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
+  return { sent, delivered, opened, bounced, complained: c('complained_at IS NOT NULL'), failed: c("status = 'failed'"),
+    delivered_pct: pct(delivered, sent), opened_pct: pct(opened, delivered || sent), bounced_pct: pct(bounced, sent),
+    tracking: delivered + opened + bounced > 0 };
 }
 
 // Retoma los que quedaron a medias por un reinicio y revisa cada minuto.
 function startScheduler() { setImmediate(processSending); setInterval(processSending, 60 * 1000); }
 
-module.exports = { LIMITS, TOKENS, preview, sendTest, create, list, processSending, startScheduler, verifyUnsub, optOut };
+module.exports = { LIMITS, TOKENS, ROLES, totals, preview, sendTest, create, list, processSending, startScheduler, verifyUnsub, optOut };

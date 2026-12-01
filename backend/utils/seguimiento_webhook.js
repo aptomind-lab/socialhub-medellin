@@ -100,6 +100,21 @@ function processEvent(svixId, evt) {
     }
   }
 
+  // Comunicados del Líder Supremo (correo a todos los usuarios): mismo aviso, otra tabla.
+  let ann = null;
+  try { ann = resendId ? db.prepare('SELECT announcement_id, user_id FROM announcement_sends WHERE resend_id = ?').get(resendId) : null; } catch (e) { /* tabla aún no creada */ }
+  if (ann) {
+    const where = 'announcement_id = ? AND user_id = ?';
+    const a = [ann.announcement_id, ann.user_id];
+    switch (type) {
+      case 'email.delivered': db.prepare(`UPDATE announcement_sends SET delivered_at = COALESCE(delivered_at, ${now}) WHERE ${where}`).run(...a); break;
+      case 'email.bounced': { const b = data.bounce || {}; detail = JSON.stringify({ type: b.type, subType: b.subType, message: b.message }); db.prepare(`UPDATE announcement_sends SET bounced_at = COALESCE(bounced_at, ${now}), bounce_type = ? WHERE ${where}`).run(b.type || null, ...a); break; }
+      case 'email.complained': db.prepare(`UPDATE announcement_sends SET complained_at = COALESCE(complained_at, ${now}) WHERE ${where}`).run(...a); break;
+      case 'email.opened': db.prepare(`UPDATE announcement_sends SET opened_at = COALESCE(opened_at, ${now}), open_count = open_count + 1, delivered_at = COALESCE(delivered_at, ${now}) WHERE ${where}`).run(...a); break;
+      default: break;
+    }
+  }
+
   // Supresión: rebote PERMANENTE y quejas dejan de recibir cualquier toque (aunque el aviso no
   // corresponda a un envío de Seguimiento, p.ej. otro correo del mismo remitente).
   if (type === 'email.complained') suppress(email, 'queja');
@@ -112,7 +127,7 @@ function processEvent(svixId, evt) {
     INSERT OR IGNORE INTO seguimiento_eventos (svix_id, envio_id, resend_id, type, email, detail)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(svixId || null, envio ? envio.id : null, resendId, type, email, detail);
-  return { duplicate: false, matched: !!envio, type };
+  return { duplicate: false, matched: !!envio || !!ann, type };
 }
 
 module.exports = { verifySignature, processEvent, suppress, TOLERANCE_SECONDS };

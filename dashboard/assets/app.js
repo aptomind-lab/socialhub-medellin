@@ -1902,16 +1902,30 @@
     } catch (e) { /* las cifras son un extra: si fallan, la pantalla sigue */ }
   }
 
+  // Correos a todos: siempre visible (aunque no haya envíos). Entregados/abiertos/rebotados llegan por el aviso de Resend.
+  function renderMailStats(t) {
+    const box = $('users-mail-stats'); if (!box || !t) return;
+    box.hidden = false;
+    const k = (over, label, n, sub) => `<article class="kpi"><div class="overline">${over}</div><div class="kpi-label">${label}</div><div class="kpi-value">${n}</div><div class="kpi-sub">${sub}</div></article>`;
+    box.innerHTML = `<div class="kpi-grid kpi-grid--4">
+        ${k('Correos', 'Enviados a usuarios', t.sent, t.failed ? `${t.failed} no se pudieron enviar` : 'Todos los comunicados')}
+        ${k('Entregados', 'Llegaron a la bandeja', t.delivered, t.sent ? `${t.delivered_pct}% de los enviados` : '—')}
+        ${k('Abiertos', 'Los abrieron', t.opened, t.delivered || t.sent ? `${t.opened_pct}% de los entregados` : '—')}
+        ${k('Rebotados', 'No llegaron (correo inválido)', t.bounced, t.sent ? `${t.bounced_pct}% de los enviados${t.complained ? ` · ${t.complained} como spam` : ''}` : '—')}
+      </div>${t.sent && !t.tracking ? '<p class="hint stats-note">Entregados, abiertos y rebotados aparecen cuando el servicio de correo avisa a la plataforma (webhook de Resend). Aún no ha llegado ningún aviso.</p>' : '<p class="hint stats-note">Las aperturas son aproximadas: algunos programas de correo las ocultan o las cuentan sin que la persona abra el mensaje.</p>'}`;
+  }
+
   let announceTimer = null;
   async function loadAnnouncements() {
     clearTimeout(announceTimer);
     try {
       const d = await api('/api/announcements');
+      renderMailStats(d.totals);
       $('announce-panel').hidden = !d.announcements.length;
-      $('announce-list').innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Asunto</th><th>Fecha</th><th>Estado</th><th>Enviados</th><th>Fallidos</th></tr></thead><tbody>${d.announcements.map((a) => `<tr>
-        <td>${escHtml(a.subject)}</td><td>${escHtml(String(a.created_at).slice(0, 16))}</td>
+      $('announce-list').innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Asunto</th><th>Para</th><th>Fecha</th><th>Estado</th><th>Enviados</th><th>Entregados</th><th>Abiertos</th><th>Rebotados</th><th>Fallidos</th></tr></thead><tbody>${d.announcements.map((a) => `<tr>
+        <td>${escHtml(a.subject)}</td><td>${a.roles ? a.roles.split(',').map((r) => (ROLE_OPTIONS.find((o) => o[0] === r) || [r, r])[1]).join(', ') : 'Todos'}</td><td>${escHtml(String(a.created_at).slice(0, 16))}</td>
         <td>${a.status === 'sending' ? '<span class="tag gold">Enviando…</span>' : '<span class="tag green">Terminado</span>'}</td>
-        <td>${a.sent} de ${a.total}${a.skipped ? ` <span class="muted">(${a.skipped} omitidos)</span>` : ''}</td><td>${a.failed || '—'}</td></tr>`).join('')}</tbody></table></div>`;
+        <td>${a.sent} de ${a.total}${a.skipped ? ` <span class="muted">(${a.skipped} omitidos)</span>` : ''}</td><td>${a.delivered}</td><td>${a.opened}</td><td>${a.bounced || '—'}</td><td>${a.failed || '—'}</td></tr>`).join('')}</tbody></table></div>`;
       if (d.announcements.some((a) => a.status === 'sending') && document.querySelector('.view.active[data-view="users"]')) announceTimer = setTimeout(loadAnnouncements, 4000);
     } catch (e) { /* silencioso */ }
   }
@@ -1919,7 +1933,8 @@
     openModal('Enviar correo a todos los usuarios', `<form id="announce-form" novalidate>
       <p class="hint">Escríbelo a mano: sale con el nombre y la identidad de la plataforma. Usa <code>{nombre}</code> para poner el primer nombre de cada persona. Cada correo trae un enlace para dejar de recibir comunicados y las respuestas te llegan a ti.</p>
       <div class="field"><label for="an-subject">Asunto</label><input id="an-subject" maxlength="150" placeholder="Ej. Novedades en tu plataforma" /></div>
-      <div class="field"><label for="an-body">Mensaje</label><textarea id="an-body" rows="12" maxlength="8000" placeholder="Hola {nombre},"></textarea></div>
+      <div class="field"><label for="an-body">Mensaje</label><textarea id="an-body" rows="8" maxlength="8000" placeholder="Hola {nombre},"></textarea></div>
+      <fieldset class="an-roles"><legend>¿A quiénes?</legend><div id="an-roles-list">${ROLE_OPTIONS.map(([k, l]) => `<label class="an-check"><input type="checkbox" class="an-role" value="${k}" checked /><span>${l} <span class="muted" data-an-count="${k}"></span></span></label>`).join('')}</div></fieldset>
       <label class="an-check"><input type="checkbox" id="an-inactive" checked /><span>Incluir usuarios con la cuenta desactivada</span></label>
       <p class="hint" id="an-count">Calculando destinatarios…</p>
       <div id="an-msg" class="error" hidden></div>
@@ -1927,19 +1942,23 @@
     </form>`);
     refreshAnnounceCount();
   }
+  const ROLE_OPTIONS = [['lider_supremo', 'Líder Supremo'], ['system_leader', 'Líderes de Sistema'], ['module_leader', 'Líderes de Módulo'], ['productive_leader', 'Líderes Productivos'], ['distributor', 'Profesionales Activos']];
+  const announceRoles = () => [...document.querySelectorAll('.an-role:checked')].map((c) => c.value);
   let announceCount = 0;
   async function refreshAnnounceCount() {
     const el = $('an-count'); if (!el) return;
     try {
-      const p = await api('/api/announcements/preview' + qs({ include_inactive: $('an-inactive').checked ? '1' : '0' }));
+      const p = await api('/api/announcements/preview' + qs({ include_inactive: $('an-inactive').checked ? '1' : '0', roles: announceRoles().join(',') }));
       announceCount = p.recipients;
+      Object.entries(p.by_role || {}).forEach(([k, n]) => { const el = document.querySelector(`[data-an-count="${k}"]`); if (el) el.textContent = `(${n})`; });
+      if (p.error) { el.textContent = p.error; return; }
       const sk = p.skipped; const skipped = sk.invalid + sk.suppressed + sk.optout + sk.duplicate;
       el.innerHTML = `Se enviará a <strong>${p.recipients}</strong> de ${p.users} usuarios${skipped ? ` <span class="muted">(se omiten ${skipped}: sin correo válido, repetidos, rebotados o dados de baja)</span>` : ''}.`;
     } catch (e) { el.textContent = 'No se pudo calcular los destinatarios.'; }
   }
-  function announceBody() { return { subject: $('an-subject').value, body: $('an-body').value, include_inactive: $('an-inactive').checked }; }
+  function announceBody() { return { subject: $('an-subject').value, body: $('an-body').value, include_inactive: $('an-inactive').checked, roles: announceRoles() }; }
   function announceMsg(text, ok) { const m = $('an-msg'); m.textContent = text; m.hidden = !text; m.classList.toggle('ok', !!ok); }
-  document.addEventListener('change', (e) => { if (e.target.id === 'an-inactive') refreshAnnounceCount(); });
+  document.addEventListener('change', (e) => { if (e.target.id === 'an-inactive' || (e.target.classList && e.target.classList.contains('an-role'))) refreshAnnounceCount(); });
   document.addEventListener('click', async (e) => {
     if (e.target.id === 'announce-btn') return openAnnounce();
     if (e.target.id === 'an-test') {
@@ -1955,6 +1974,7 @@
     const btn = $('an-send');
     const b = announceBody();
     if (!b.subject.trim() || !b.body.trim()) return announceMsg('Escribe el asunto y el mensaje.');
+    if (!b.roles.length) return announceMsg('Elige al menos un rol.');
     if (!confirm(`Se enviará a ${announceCount} usuarios y no se puede deshacer. ¿Enviar ahora?\n\nTip: usa «Enviarme una prueba» para ver cómo se ve.`)) return;
     btn.disabled = true;
     try { const r = await api('/api/announcements', { method: 'POST', body: JSON.stringify(b) }); closeModal(); alert(`Listo: se está enviando a ${r.total} usuarios. Verás el avance en «Correos enviados a todos».`); loadAnnouncements(); }
