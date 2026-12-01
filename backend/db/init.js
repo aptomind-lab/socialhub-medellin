@@ -30,7 +30,9 @@ if (moduleCount === 0) {
 // ── Usuarios ──
 const userCount = db.prepare('SELECT COUNT(*) AS c FROM users').get().c;
 if (userCount === 0) {
-  const defaultPassword = process.env.DEFAULT_USER_PASSWORD || 'Sh2026!';
+  // Sin contraseña fija conocida: si no se define DEFAULT_USER_PASSWORD se genera una al azar y se muestra una sola vez.
+  const defaultPassword = process.env.DEFAULT_USER_PASSWORD || require('../utils/password').generateInitialPassword(14);
+  if (!process.env.DEFAULT_USER_PASSWORD) console.log(`⚠ Contraseña inicial de las cuentas sembradas (guárdala y cámbiala): ${defaultPassword}`);
   const hash = bcrypt.hashSync(defaultPassword, 10);
 
   const SYSTEM_ID = 1;

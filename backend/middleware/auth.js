@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const db = require('../db');
 const usage = require('../utils/usage');
+const security = require('../utils/security');
 
 function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
@@ -8,13 +9,15 @@ function requireAuth(req, res, next) {
   if (!token) return res.status(401).json({ error: 'No autenticado' });
 
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     // Refrescar el usuario desde DB para tener role/scope al día
     const user = db.prepare(`
       SELECT id, full_name, distributor_code, role, system_id, module_id, productive_leader_id, active,
              password_must_change, profile_completed, bhip_rank, phone, email
       FROM users WHERE id = ?
     `).get(payload.id);
+    // Sesión invalidada (cambio/restablecimiento de contraseña): los tokens anteriores dejan de valer.
+    if (user && (payload.tv || 0) !== security.versionOf(user.id)) return res.status(401).json({ error: 'Tu sesión terminó. Inicia sesión de nuevo.' });
     // active=0 ahora significa "desactivado temporalmente": el usuario sigue
     // autenticando para que el dashboard muestre el overlay rojo, pero la UI
     // bloquea cualquier interacción. Solo rechazamos cuando el usuario no existe.
@@ -54,9 +57,9 @@ function requireRole(...allowedRoles) {
 
 function signToken(user) {
   return jwt.sign(
-    { id: user.id, role: user.role, code: user.distributor_code },
+    { id: user.id, role: user.role, code: user.distributor_code, tv: security.versionOf(user.id) },
     process.env.JWT_SECRET,
-    { expiresIn: '24h' }
+    { algorithm: 'HS256', expiresIn: '12h' }
   );
 }
 

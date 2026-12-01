@@ -16,6 +16,20 @@ const { localDate } = require('../utils/tz');
 const gam = require('../utils/gamification');
 const bcrypt = require('bcryptjs');
 
+const security = require('../utils/security');
+const { generateInitialPassword } = require('../utils/password');
+
+// Roles que trabajan con invitados desde el escáner / la firma. Cualquier otro usuario no puede consultar, escanear ni firmar a nadie.
+const FIELD_ROLES = ['lider_supremo', 'system_leader', 'module_leader', 'productive_leader'];
+const requireFieldRole = requireRole(...FIELD_ROLES);
+// Un líder solo trabaja con invitados de su propio sistema (el Líder Supremo, con todos).
+const sameSystem = (actor, ownerSystemId) => actor.role === 'lider_supremo' || (ownerSystemId != null && ownerSystemId === actor.system_id);
+// ¿El invitado está en el alcance de quien consulta (mismo criterio que la lista de invitados)?
+function guestVisible(actor, guestId) {
+  const scope = scopeUsersClause(actor, 'u');
+  return !!db.prepare(`SELECT 1 FROM guests g JOIN users u ON u.id = g.distributor_id WHERE g.id = ? ${scope.sql}`).get(guestId, ...scope.params);
+}
+
 const router = express.Router();
 const tokenGen = customAlphabet('abcdefghijklmnopqrstuvwxyz0123456789', 24);
 
@@ -33,6 +47,15 @@ router.post('/register', registerLimiter, async (req, res) => {
   if (!full_name || !email || !phone || !access_code) {
     return res.status(400).json({ error: 'Todos los campos son obligatorios' });
   }
+  // Solo texto: nombres, correos y teléfonos con etiquetas o símbolos raros no se aceptan (frena la inyección de código en el panel).
+  if ([full_name, email, phone, access_code].some((v) => typeof v !== 'string')) return res.status(400).json({ error: 'Datos no válidos' });
+  if (full_name.length > 120 || email.length > 120 || phone.length > 30 || access_code.length > 40) return res.status(400).json({ error: 'Alguno de los datos es demasiado largo' });
+  if (/[<>"`\\{}]/.test(full_name) || /[<>"`\\{}]/.test(phone) || !/^[0-9+()\-.\s]{5,30}$/.test(phone.trim())) {
+    return res.status(400).json({ error: 'Revisa tu nombre y tu teléfono: tienen caracteres no permitidos' });
+  }
+  // Un mismo correo no puede registrarse una y otra vez (evita usar el formulario para llenar de correos a otra persona).
+  const recent = db.prepare("SELECT COUNT(*) AS c FROM guests WHERE email = ? AND created_at >= datetime('now', '-1 day')").get(email.toLowerCase().trim()).c;
+  if (recent >= 3) return res.status(429).json({ error: 'Este correo ya se registró varias veces hoy. Inténtalo mañana.' });
 
   // Verificación previa del correo (formato, errores de escritura, desechables, dominio inexistente):
   // evita rebotes al enviar el QR. Si el DNS falla por red, se acepta el correo.
@@ -256,14 +279,14 @@ router.get('/', requireAuth, (req, res) => {
 // Lookup por correo (fallback del scanner cuando el invitado no trae el QR).
 // Devuelve la coincidencia más reciente NO firmada — incluye el qr_token para
 // que el frontend pueda enviarlo al endpoint /api/events/scan al confirmar.
-router.get('/by-email/:email', requireAuth, (req, res) => {
+router.get('/by-email/:email', requireAuth, requireFieldRole, (req, res) => {
   const email = String(req.params.email).toLowerCase().trim();
   if (!email) return res.status(400).json({ error: 'Correo requerido' });
   const row = db.prepare(`
     SELECT g.id, g.full_name, g.email, g.qr_token, g.current_stage, g.color, g.color_manual,
            g.bit_date, g.power_talk_date, g.signed_at,
            u.id AS distributor_id, u.full_name AS distributor_name, u.distributor_code,
-           m.number AS module_number
+           u.system_id AS owner_system_id, m.number AS module_number
     FROM guests g
     JOIN users u ON u.id = g.distributor_id
     LEFT JOIN modules m ON m.id = u.module_id
@@ -271,26 +294,28 @@ router.get('/by-email/:email', requireAuth, (req, res) => {
     ORDER BY g.signed_at IS NULL DESC, g.created_at DESC
     LIMIT 1
   `).get(email);
-  if (!row) return res.status(404).json({ error: 'No se encontró un seguimiento con ese correo' });
+  if (!row || !sameSystem(req.user, row.owner_system_id)) return res.status(404).json({ error: 'No se encontró un seguimiento con ese correo' });
+  delete row.owner_system_id;
   if (row.signed_at) return res.json({ guest: row, warning: 'Este invitado ya fue firmado — el QR del proceso queda inactivo.' });
   res.json({ guest: row });
 });
 
 // Lookup por token (preview del scanner — NO registra asistencia).
 // Devuelve solo lo necesario para mostrar al líder antes de confirmar el scan.
-router.get('/by-token/:token', requireAuth, (req, res) => {
+router.get('/by-token/:token', requireAuth, requireFieldRole, (req, res) => {
   const cleanedToken = String(req.params.token).trim().split('/').pop();
   const g = db.prepare(`
     SELECT g.id, g.full_name, g.email, g.current_stage, g.color, g.color_manual,
            g.bit_date, g.power_talk_date, g.signed_at,
            u.id AS distributor_id, u.full_name AS distributor_name, u.distributor_code,
-           m.number AS module_number
+           u.system_id AS owner_system_id, m.number AS module_number
     FROM guests g
     JOIN users u ON u.id = g.distributor_id
     LEFT JOIN modules m ON m.id = u.module_id
     WHERE g.qr_token = ?
   `).get(cleanedToken);
-  if (!g) return res.status(404).json({ error: 'QR no encontrado' });
+  if (!g || !sameSystem(req.user, g.owner_system_id)) return res.status(404).json({ error: 'QR no encontrado' });
+  delete g.owner_system_id;
   if (g.signed_at) return res.json({ guest: g, warning: 'Este invitado ya fue firmado — el QR del proceso queda inactivo.' });
   res.json({ guest: g });
 });
@@ -321,40 +346,9 @@ router.get('/:id', requireAuth, (req, res) => {
   res.json({ guest, history });
 });
 
-router.post('/:id/advance', requireAuth, (req, res) => {
-  const { to_stage, notes } = req.body || {};
-  const guest = db.prepare('SELECT * FROM guests WHERE id = ?').get(req.params.id);
-  if (!guest) return res.status(404).json({ error: 'Invitado no encontrado' });
-
-  // Corrección manual: usar la fecha del último escaneo del invitado (en hora
-  // local Colombia) para que el ajuste se contabilice en el evento correcto
-  // del embudo, y NO en el día en que se hace la corrección.
-  const lastScan = db.prepare(`
-    SELECT scanned_at, date(scanned_at, '-5 hours') AS scan_date
-    FROM stage_history WHERE guest_id = ? ORDER BY scanned_at DESC LIMIT 1
-  `).get(guest.id);
-  const scanIso  = lastScan?.scanned_at || null;                    // UTC timestamp del último scan (o null si no hay)
-  const scanDate = lastScan?.scan_date || localDate();              // YYYY-MM-DD Colombia
-  const scanMonth = scanDate.slice(0, 7);
-
-  db.prepare(`
-    UPDATE guests SET current_stage = ?, updated_at = datetime('now'),
-      signed_at    = CASE WHEN ? = 'FIRMADO'    THEN COALESCE(?, datetime('now')) ELSE signed_at END,
-      signed_month = CASE WHEN ? = 'FIRMADO'    THEN ? ELSE signed_month END,
-      bit_date     = CASE WHEN ? = 'BIT'        AND bit_date IS NULL        THEN ? ELSE bit_date END,
-      power_talk_date = CASE WHEN ? = 'POWER_TALK' AND power_talk_date IS NULL THEN ? ELSE power_talk_date END
-    WHERE id = ?
-  `).run(to_stage, to_stage, scanIso, to_stage, scanMonth, to_stage, scanDate, to_stage, scanDate, guest.id);
-
-  db.prepare(`
-    INSERT INTO stage_history (guest_id, from_stage, to_stage, scanned_by, notes, scanned_at)
-    VALUES (?, ?, ?, ?, ?, COALESCE(?, datetime('now')))
-  `).run(guest.id, guest.current_stage, to_stage, req.user.id, notes || null, scanIso);
-
-  try { colors.refreshColor(guest.id); } catch (e) { console.error('[advance/color]', e.message); }
-  res.json({ ok: true, guest: db.prepare('SELECT * FROM guests WHERE id = ?').get(guest.id) });
-});
-
+// Retirado por seguridad: permitía a cualquier usuario mover a cualquier invitado a cualquier etapa. La edición de etapa
+// (PATCH /:id/stage) y los escaneos ya cubren este uso, con permisos y alcance.
+router.post('/:id/advance', requireAuth, (req, res) => res.status(410).json({ error: 'Este endpoint ya no está disponible' }));
 // Devuelve el "dueño de mesa" (id de mesa → su fila de usuario) para poder
 // heredar module_id/system_id cuando la mesa es de un lider_modulo/sistema/supremo.
 function resolveMesaOwner(plId) {
@@ -368,7 +362,8 @@ function resolveMesaOwner(plId) {
 // Módulo/sistema por defecto: los de esa mesa; si no aplica (p.ej. lider_supremo
 // no tiene módulo fijo), cae al líder que convierte y luego al contactador.
 // Código sugerido: siguiente secuencial del módulo — editable en el formulario.
-router.get('/:id/sign-info', requireAuth, (req, res) => {
+router.get('/:id/sign-info', requireAuth, requireFieldRole, (req, res) => {
+  if (!guestVisible(req.user, req.params.id)) return res.status(404).json({ error: 'Invitado no encontrado' });
   const guest = db.prepare(`
     SELECT g.id, g.full_name, g.email, g.current_stage,
            u.id AS contactor_id, u.role AS contactor_role, u.full_name AS contactor_name,
@@ -406,8 +401,9 @@ router.get('/:id/sign-info', requireAuth, (req, res) => {
 // lider_modulo/sistema/supremo, trae su propio module/system fijo); si la mesa
 // no fija ninguno (p.ej. lider_supremo), cae al líder que convierte y luego al
 // contactador. El formulario permite ajustar código de distribuidor, módulo y mesa.
-router.post('/:id/sign', requireAuth, (req, res) => {
+router.post('/:id/sign', requireAuth, requireFieldRole, (req, res) => {
   const { notes, password, distributor_code, module_id, productive_leader_id } = req.body || {};
+  if (!guestVisible(req.user, req.params.id)) return res.status(404).json({ error: 'Invitado no encontrado' });
   const guest = db.prepare(`
     SELECT g.*, u.id AS contactor_id, u.role AS contactor_role,
            u.productive_leader_id AS contactor_pl_id, u.module_id AS contactor_module_id,
@@ -446,6 +442,13 @@ router.post('/:id/sign', requireAuth, (req, res) => {
   }
   const moduleRow = db.prepare('SELECT id, number, system_id FROM modules WHERE id = ?').get(finalModuleId);
   if (!moduleRow) return res.status(400).json({ error: 'Módulo inválido' });
+  // La persona firmada solo puede quedar en el sistema de quien firma (el Líder Supremo puede elegir cualquiera).
+  if (req.user.role !== 'lider_supremo' && moduleRow.system_id !== req.user.system_id) {
+    return res.status(403).json({ error: 'Ese módulo es de otro sistema' });
+  }
+  if (finalPlId && (!mesaOwner || (req.user.role !== 'lider_supremo' && mesaOwner.role !== 'lider_supremo' && mesaOwner.system_id !== req.user.system_id))) {
+    return res.status(400).json({ error: 'Esa mesa no es válida' });
+  }
 
   // Sistema: hereda de la mesa (lider_sistema/lider_modulo traen su system_id fijo);
   // si no aplica (p.ej. lider_supremo), usa el del líder que convierte, luego el
@@ -463,15 +466,22 @@ router.post('/:id/sign', requireAuth, (req, res) => {
 
   const today = localDate(); // hora de Colombia
   const month = today.slice(0, 7);
-  const defaultPwd = password || process.env.DEFAULT_USER_PASSWORD || 'Sh2026!';
-  const hash = bcrypt.hashSync(defaultPwd, 10);
+  // Contraseña inicial: nunca una contraseña fija conocida. Si el líder escribe una, debe ser segura; si no, se genera una al azar.
+  // La persona firmada tiene que completar su perfil y elegir su propia contraseña en el primer ingreso.
+  if (password) {
+    const problem = security.passwordProblem(password);
+    if (problem) return res.status(400).json({ error: problem });
+  }
+  const defaultPwd = password || generateInitialPassword(10);
+  const hash = security.hashPassword(defaultPwd);
 
   const tx = db.transaction(() => {
     const code = providedCode || nextDistributorCode(moduleRow.number);
     const info = db.prepare(`
       INSERT INTO users (full_name, email, phone, distributor_code, password_hash,
-                         role, system_id, module_id, productive_leader_id, firmado_por)
-      VALUES (?, ?, ?, ?, ?, 'distributor', ?, ?, ?, ?)
+                         role, system_id, module_id, productive_leader_id, firmado_por,
+                         password_must_change, profile_completed)
+      VALUES (?, ?, ?, ?, ?, 'distributor', ?, ?, ?, ?, 1, 0)
     `).run(
       guest.full_name, guest.email, guest.phone, code, hash,
       finalSystemId, finalModuleId, finalPlId || null, guest.contactor_id

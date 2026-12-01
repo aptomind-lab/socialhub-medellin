@@ -15,12 +15,10 @@ router.get('/guest/:guestId', requireAuth, (req, res) => {
   `).get(req.params.guestId);
   if (!guest) return res.status(404).json({ error: 'Invitado no encontrado' });
 
-  if (req.user.role === 'module_leader' && guest.module_id !== req.user.module_id) {
-    return res.status(403).json({ error: 'Fuera de tu módulo' });
-  }
-  if (req.user.role === 'productive_leader' && guest.productive_leader_id !== req.user.id) {
-    return res.status(403).json({ error: 'Fuera de tu mesa' });
-  }
+  // Mismo alcance que la lista de invitados (antes un Profesional o un Líder de otro sistema podía ver cualquier invitado por su id).
+  const scope = scopeUsersClause(req.user, 'u');
+  const visible = db.prepare(`SELECT 1 FROM guests g JOIN users u ON u.id = g.distributor_id WHERE g.id = ? ${scope.sql}`).get(req.params.guestId, ...scope.params);
+  if (!visible) return res.status(404).json({ error: 'Invitado no encontrado' });
 
   const status = wg.calculateStatus(req.params.guestId);
   const attendance = wg.getAttendanceForGuest(req.params.guestId).map((a) => ({

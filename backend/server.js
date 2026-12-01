@@ -3,7 +3,15 @@ const path = require('path');
 const express = require('express');
 const cors = require('cors');
 
+const security = require('./utils/security');
+security.checkConfig(); // sin JWT_SECRET propio el servidor no arranca en producción
+
 const app = express();
+app.disable('x-powered-by');
+// Detrás del proxy de Railway/Vercel: sin esto todas las personas parecen venir de la misma IP y los límites de intentos no sirven.
+app.set('trust proxy', 1);
+app.set('query parser', 'simple'); // sin el analizador extendido (qs): menos superficie para peticiones malformadas
+app.use(security.securityHeaders);
 
 // CORS: acepta uno o varios orígenes separados por coma en FRONTEND_URL.
 // Si no se configura, permite cualquier origen (útil en local).
@@ -16,14 +24,15 @@ app.use(cors({
   credentials: false,
 }));
 // rawBody: copia del cuerpo exacto recibido; el webhook de Resend lo necesita para verificar la firma.
-app.use(express.json({ limit: '1mb', verify: (req, res, buf) => { req.rawBody = buf; } }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '256kb', verify: (req, res, buf) => { req.rawBody = buf; } }));
+app.use(express.urlencoded({ extended: false, limit: '64kb' }));
 
 app.use('/landing', express.static(path.join(__dirname, '..', 'landing')));
 app.use('/dashboard', express.static(path.join(__dirname, '..', 'dashboard')));
 app.use('/scanner', express.static(path.join(__dirname, '..', 'scanner')));
 
 app.get('/health', (req, res) => res.json({ ok: true, ts: new Date().toISOString() }));
+app.use('/api', security.apiLimiter);
 
 // Gate de onboarding: si el cliente trae un token válido pero el usuario
 // no completó el perfil o debe cambiar la pwd, bloqueamos las rutas no exentas.
@@ -37,7 +46,7 @@ app.use((req, res, next) => {
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
   if (!token) return next(); // sin token: el handler decidirá (requireAuth o público)
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     const u = db0.prepare(
       'SELECT profile_completed, password_must_change FROM users WHERE id = ?'
     ).get(payload.id);
@@ -78,7 +87,7 @@ app.use('/api/tour', require('./routes/tour'));
 app.use('/api/announcements', require('./routes/announcements'));
 require('./utils/usage').backfillOnce();
 
-app.get('/g/:token', (req, res) => {
+app.get('/g/:token', security.publicLimiter, (req, res) => {
   const db = require('./db');
   const guest = db.prepare(`SELECT g.full_name, g.current_stage FROM guests g WHERE g.qr_token = ?`).get(req.params.token);
   if (!guest) return res.status(404).send('QR inválido');
@@ -106,8 +115,14 @@ try {
     if (userCount === 0) needsSeed = true;
   }
   if (needsSeed) {
-    console.log('Inicializando base de datos (auto-seed)...');
-    require('./db/init');
+    // En producción nunca se siembran cuentas de ejemplo por sorpresa (si el volumen de datos no está montado,
+    // el servidor quedaría con usuarios conocidos). Para sembrar a propósito: ALLOW_AUTO_SEED=1.
+    if (security.isProd() && process.env.ALLOW_AUTO_SEED !== '1') {
+      console.error('[seguridad] La base de datos está vacía y NO se sembró en producción. Revisa DB_PATH / el volumen de datos.');
+    } else {
+      console.log('Inicializando base de datos (auto-seed)...');
+      require('./db/init');
+    }
   }
 } catch (err) {
   console.error('Error inicializando DB:', err);
@@ -157,6 +172,19 @@ catch (e) { console.error('[distribución] no pudo iniciar el envío de correos:
 // Juego: recordatorios de racha, avisos de liga y cierre semanal de ligas.
 try { require('./utils/gam_push').startScheduler(); }
 catch (e) { console.error('[avisos] no pudo iniciar el programador:', e.message); }
+
+// Errores: nunca se devuelve la traza ni detalles internos al cliente.
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  if (res.headersSent) return next(err);
+  if (err && /CORS/.test(err.message || '')) return res.status(403).json({ error: 'Origen no permitido' });
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'La solicitud es demasiado grande' });
+  if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) return res.status(400).json({ error: 'Solicitud no válida' });
+  console.error('[error]', req.method, req.path, err && err.message);
+  return res.status(500).json({ error: 'Error interno' });
+});
+
+// Solo lectura: avisa en el registro si quedan cuentas con una contraseña por defecto conocida.
+setTimeout(() => { try { security.reportKnownDefaultPasswords(); } catch (e) { /* informativo */ } }, 5000);
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {

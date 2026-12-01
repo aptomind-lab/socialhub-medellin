@@ -151,7 +151,7 @@
       <div class="field"><label for="dsm-subject">Asunto</label><input id="dsm-subject" maxlength="150" required value="${esc(p.subject)}" /></div>
       <div class="field"><label for="dsm-body">Mensaje</label><textarea id="dsm-body" rows="12" maxlength="4000" required>${esc(p.body)}</textarea></div>
       <div id="dsm-err" class="error" hidden></div>
-      <div class="gn-form-actions"><button type="submit" class="primary" id="dsm-send">Enviar correo</button><button type="button" class="ghost-btn" onclick="MX.closeModal()">Cancelar</button></div></form>`);
+      <div class="gn-form-actions"><button type="submit" class="primary" id="dsm-send">Enviar correo</button><button type="button" class="ghost-btn" data-ds="close-modal">Cancelar</button></div></form>`);
     $('dsm-body').focus();
   }
   async function sendEmail(e) {
@@ -345,6 +345,7 @@
       if (a === 'open-customer') await openCustomer(id);
       if (a === 'edit-customer') { await ensureCatalogLite(); customerForm({ ...state.openCustomer.customer, orders: state.openCustomer.orders.length }); }
       if (a === 'archive-customer') { if (confirm('¿Archivar a este cliente? Dejará de aparecer y sus toques pendientes se borran.')) { await MX.api(`/api/distribution/customers/${id}`, { method: 'DELETE' }); MX.closeModal(); refreshList(); } }
+      if (a === 'close-modal') MX.closeModal();
       if (a === 'email') await emailForm(id);
       if (a === 'edit-msg') editMessage(t.closest('.ds-touch'), id);
       if (a === 'cancel-msg') refreshList();

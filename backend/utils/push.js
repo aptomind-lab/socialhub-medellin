@@ -47,6 +47,11 @@ const setSender = (fn) => { sender = fn; };
 function subscribe(userId, sub, userAgent) {
   if (!sub || !sub.endpoint || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return false;
   if (!/^https:\/\//.test(sub.endpoint) || sub.endpoint.length > 1000) return false;
+  // Solo servicios de avisos conocidos de los navegadores: el servidor enviará peticiones a este enlace, así que no puede ser cualquier dirección (SSRF).
+  let host = '';
+  try { host = new URL(sub.endpoint).hostname.toLowerCase(); } catch (e) { return false; }
+  const PUSH_HOSTS = [/(^|\.)googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/, /(^|\.)push\.apple\.com$/];
+  if (!PUSH_HOSTS.some((re) => re.test(host))) return false;
   db.prepare(`
     INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, fail_count = 0

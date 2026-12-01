@@ -18,7 +18,7 @@
     const tagRole = MESA_OWNER_ROLE_TAG[p.role] ? p.role : (p.roles || []).find((r) => MESA_OWNER_ROLE_TAG[r]);
     const tag = MESA_OWNER_ROLE_TAG[tagRole];
     const modTag = p.module_number ? ' · M' + p.module_number : '';
-    return tag ? `${p.full_name} — ${tag}${modTag}` : `${p.full_name}${modTag}`;
+    return tag ? `${escHtml(p.full_name)} — ${tag}${modTag}` : `${escHtml(p.full_name)}${modTag}`;
   }
 
   let token = localStorage.getItem(STORAGE_TOKEN);
@@ -30,6 +30,9 @@
   let stageLabels = {};
   let scannableStages = [];
   let charts = {};
+
+  // Todo texto que viene del servidor (nombres, correos, notas…) se escapa antes de ponerlo en el HTML: así nadie puede inyectar código.
+  const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   // Fecha/hora de pared del navegador como un Date cuyos campos UTC son la hora local. Con `new Date()` en UTC,
   // pasadas las 7 p.m. en Colombia ya es "mañana" (y a fin de mes, el mes siguiente).
@@ -160,7 +163,7 @@
         err.hidden = false; return;
       }
       try {
-        await api('/api/auth/complete-profile', {
+        const cp = await api('/api/auth/complete-profile', {
           method: 'POST',
           body: JSON.stringify({
             full_name: $('onb-name').value.trim(),
@@ -168,6 +171,7 @@
             new_password: p1,
           }),
         });
+        if (cp.token) { token = cp.token; localStorage.setItem(STORAGE_TOKEN, token); } // el servidor cierra las otras sesiones
         await boot(); // reentra al flujo normal
       } catch (e) {
         err.textContent = e.message; err.hidden = false;
@@ -264,16 +268,16 @@
                   : `<span class="promo-gap">faltan <strong>${missing}</strong> BV</span>`);
             const isMe = r.user_id === me.id;
             const bvCell = canViewHistory
-              ? `<strong class="promo-bv-link" data-user-id="${r.user_id}" data-name="${r.full_name.replace(/"/g, '&quot;')}" title="Ver historial de registros" style="color:var(--gold-400);cursor:pointer;text-decoration:underline dotted;">${r.bv_personal}</strong>`
-              : `<strong style="color:var(--gold-400);">${r.bv_personal}</strong>`;
+              ? `<strong class="promo-bv-link" data-user-id="${r.user_id}" data-name="${escHtml(r.full_name)}" title="Ver historial de registros" style="color:var(--gold-400);cursor:pointer;text-decoration:underline dotted;">${r.bv_personal}</strong>`
+              : `<strong style="color:var(--gold-400);">${escHtml(r.bv_personal)}</strong>`;
             return `<tr${isMe ? ' style="background:rgba(201,162,74,0.08);"' : ''}>
               <td><strong>${rank}</strong></td>
               <td>${tag}</td>
-              <td>${r.full_name}${isMe ? ' <span class="muted" style="font-size:11px;">(yo)</span>' : ''}</td>
-              <td>${r.orders_count}</td>
+              <td>${escHtml(r.full_name)}${isMe ? ' <span class="muted" style="font-size:11px;">(yo)</span>' : ''}</td>
+              <td>${escHtml(r.orders_count)}</td>
               <td>${bvCell}</td>
               <td>${gapCell}</td>
-              <td class="muted" style="font-size:12px;">${r.last_date || '—'}</td>
+              <td class="muted" style="font-size:12px;">${escHtml(r.last_date || '—')}</td>
             </tr>`;
           }).join('')
         : '<tr><td colspan="7" class="muted">Sin registros en esta promoción. ¡Sé el primero!</td></tr>';
@@ -369,20 +373,20 @@
 
       const summaryHtml = r.cycle ? `
         <div style="margin-bottom:12px;">
-          <div class="muted" style="font-size:12px;">${r.cycle.name || 'Promoción'} · ${cycleFrom} → ${cycleTo}</div>
-          <div style="margin-top:4px;">Total BV: <strong style="color:var(--gold-400);">${r.total}</strong> · ${r.records.length} orden(es)</div>
+          <div class="muted" style="font-size:12px;">${escHtml(r.cycle.name || 'Promoción')} · ${cycleFrom} → ${cycleTo}</div>
+          <div style="margin-top:4px;">Total BV: <strong style="color:var(--gold-400);">${escHtml(r.total)}</strong> · ${escHtml(r.records.length)} orden(es)</div>
         </div>` : '';
 
       const rowsHtml = (r.records || []).map((rec) => `
         <tr>
-          <td>${rec.date}</td>
-          <td>${rec.order_number}</td>
-          <td><strong style="color:var(--gold-400);">${rec.bv_personal}</strong></td>
+          <td>${escHtml(rec.date)}</td>
+          <td>${escHtml(rec.order_number)}</td>
+          <td><strong style="color:var(--gold-400);">${escHtml(rec.bv_personal)}</strong></td>
           <td>${rec.bv_type === 'personal' ? '<span class="tag personal">BV Personal</span>' : '<span class="tag gray">General</span>'}</td>
           <td class="muted" style="font-size:11px;">${fmtLocal(rec.created_at)}</td>
           ${hasActions ? `<td style="white-space:nowrap;">
-            ${canManage ? `<button class="ghost-btn sm" data-action="edit-promo" data-id="${rec.id}">Editar</button>` : ''}
-            ${canDelete ? `<button class="ghost-btn sm" style="${canManage ? 'margin-left:6px;' : ''}color:#FF8B95;border-color:rgba(220,90,100,0.3);" data-action="delete-promo" data-id="${rec.id}">Eliminar</button>` : ''}
+            ${canManage ? `<button class="ghost-btn sm" data-action="edit-promo" data-id="${escHtml(rec.id)}">Editar</button>` : ''}
+            ${canDelete ? `<button class="ghost-btn sm" style="${canManage ? 'margin-left:6px;' : ''}color:#FF8B95;border-color:rgba(220,90,100,0.3);" data-action="delete-promo" data-id="${escHtml(rec.id)}">Eliminar</button>` : ''}
           </td>` : ''}
         </tr>
       `).join('');
@@ -445,14 +449,14 @@
         });
       }
     } catch (err) {
-      $('modal-body').innerHTML = `<div class="modal-body"><div class="error">${err.message}</div></div>`;
+      $('modal-body').innerHTML = `<div class="modal-body"><div class="error">${escHtml(err.message)}</div></div>`;
     }
   }
 
   function openPromoRecordEditor(rec, userId, userName) {
     const type = rec.bv_type === 'personal' ? 'personal' : 'general';
     openModal('Editar registro de BV', `
-      <div class="field"><label>BV</label><input type="number" min="0" id="pe-bv" value="${rec.bv_personal}" required /></div>
+      <div class="field"><label>BV</label><input type="number" min="0" id="pe-bv" value="${escHtml(rec.bv_personal)}" required /></div>
       <div class="field"><label>Tipo</label>
         <select id="pe-type">
           <option value="general" ${type === 'general' ? 'selected' : ''}>General</option>
@@ -460,7 +464,7 @@
         </select>
       </div>
       <div class="field"><label># de Orden</label><input type="text" id="pe-order" value="${String(rec.order_number).replace(/"/g, '&quot;')}" required /></div>
-      <div class="field"><label>Fecha</label><input type="date" id="pe-date" value="${rec.date}" required /></div>
+      <div class="field"><label>Fecha</label><input type="date" id="pe-date" value="${escHtml(rec.date)}" required /></div>
       <div style="display:flex;gap:10px;margin-top:14px;">
         <button class="ghost-btn" id="promo-edit-cancel" style="flex:1;">Cancelar</button>
         <button class="primary" id="promo-edit-save" style="flex:1;">Guardar cambios</button>
@@ -542,15 +546,15 @@
       ? rows.map((u) => {
           const isMe = u.user_id === me.id;
           const nameCell = canViewHistory
-            ? `<span class="promo-bv-link" data-user-id="${u.user_id}" data-name="${u.full_name.replace(/"/g, '&quot;')}" title="Ver historial de registros" style="cursor:pointer;text-decoration:underline dotted;">${u.full_name}</span>`
-            : u.full_name;
+            ? `<span class="promo-bv-link" data-user-id="${u.user_id}" data-name="${escHtml(u.full_name)}" title="Ver historial de registros" style="cursor:pointer;text-decoration:underline dotted;">${u.full_name}</span>`
+            : escHtml(u.full_name);
           const checks = u.months.map((m) =>
-            `<td style="text-align:center;"><span class="sorteo-check${m.qualified ? ' qualified' : ''}" title="${monthShortLabel(m.ym)}: ${m.bv} BV">${m.qualified ? '✓' : ''}</span></td>`
+            `<td style="text-align:center;"><span class="sorteo-check${m.qualified ? ' qualified' : ''}" title="${monthShortLabel(m.ym)}: ${escHtml(m.bv)} BV">${m.qualified ? '✓' : ''}</span></td>`
           ).join('');
           return `<tr${isMe ? ' style="background:rgba(201,162,74,0.08);"' : ''}>
             <td>${nameCell}${isMe ? ' <span class="muted" style="font-size:11px;">(yo)</span>' : ''}</td>
             ${checks}
-            <td class="sorteo-count"><strong>${u.qualified_count}</strong>/${months.length}</td>
+            <td class="sorteo-count"><strong>${escHtml(u.qualified_count)}</strong>/${escHtml(months.length)}</td>
           </tr>`;
         }).join('')
       : `<tr><td colspan="${months.length + 2}" class="muted">Sin usuarios que coincidan.</td></tr>`;
@@ -597,13 +601,13 @@
       ['Rol', me.role_label],
       ['Rango BHIP', me.bhip_rank || '—'],
       ['Sistema', me.system_name || '—'],
-      ['Módulo', me.module_number ? `Módulo ${me.module_number}` : '—'],
+      ['Módulo', me.module_number ? `Módulo ${escHtml(me.module_number)}` : '—'],
       ['Mesa', me.team_leader_name || '—'],
     ];
     $('profile-info').innerHTML = rows.map(([k, v]) => `
       <div class="profile-row">
         <span class="profile-label">${k}</span>
-        <span class="profile-value">${v}</span>
+        <span class="profile-value">${escHtml(v)}</span>
       </div>
     `).join('');
 
@@ -650,9 +654,9 @@
       if (!dates || !dates.length) { wrap.hidden = true; return; }
       sel.innerHTML = '<option value="">Sin fecha específica</option>' + dates.map((d) => {
         const dd = new Date(d.date + 'T00:00:00Z');
-        const label = `${d.day_label} ${dd.getUTCDate()} ${MONTHS_SHORT_ES[dd.getUTCMonth()]}`;
+        const label = `${escHtml(d.day_label)} ${dd.getUTCDate()} ${MONTHS_SHORT_ES[dd.getUTCMonth()]}`;
         const timeLabel = format12h(d.event_time);
-        return `<option value="${d.date}">${label}${timeLabel ? ' · ' + timeLabel : ''}</option>`;
+        return `<option value="${escHtml(d.date)}">${label}${timeLabel ? ' · ' + timeLabel : ''}</option>`;
       }).join('');
       wrap.hidden = false;
       sel.onchange = () => {
@@ -669,10 +673,10 @@
     try {
       const d = await api(`/api/activity/calendar?month=${encodeURIComponent(month)}`);
       $('cal-summary').innerHTML = `
-        <span><strong>${d.totals.active_days}</strong>/${d.days.length} días activos</span>
-        <span style="margin-left:18px;color:var(--muted);">Consistencia: <strong style="color:var(--gold-400);">${d.consistency_pct}%</strong></span>
-        <span style="margin-left:18px;color:var(--muted);">Prom. msgs/día: <strong>${d.averages.messages}</strong></span>
-        <span style="margin-left:14px;color:var(--muted);">Prom. books/día: <strong>${d.averages.books}</strong></span>
+        <span><strong>${escHtml(d.totals.active_days)}</strong>/${escHtml(d.days.length)} días activos</span>
+        <span style="margin-left:18px;color:var(--muted);">Consistencia: <strong style="color:var(--gold-400);">${escHtml(d.consistency_pct)}%</strong></span>
+        <span style="margin-left:18px;color:var(--muted);">Prom. msgs/día: <strong>${escHtml(d.averages.messages)}</strong></span>
+        <span style="margin-left:14px;color:var(--muted);">Prom. books/día: <strong>${escHtml(d.averages.books)}</strong></span>
       `;
       $('cal-grid').innerHTML = d.days.map(renderCalDay).join('');
     } catch (err) { handleErr(err); }
@@ -684,8 +688,8 @@
     if (total > 0 && total < 30) cls = 'cal-low';
     else if (total >= 30 && total < 100) cls = 'cal-mid';
     else if (total >= 100) cls = 'cal-high';
-    const tooltip = `${d.date} · ${d.messages} msgs · ${d.books} books · ${d.tiktok_minutes}min TT · ${d.tiktok_leads} leads`;
-    return `<div class="cal-day-cell ${cls}" title="${tooltip}"><span class="cal-day-num">${d.day}</span></div>`;
+    const tooltip = `${escHtml(d.date)} · ${escHtml(d.messages)} msgs · ${escHtml(d.books)} books · ${escHtml(d.tiktok_minutes)}min TT · ${escHtml(d.tiktok_leads)} leads`;
+    return `<div class="cal-day-cell ${cls}" title="${tooltip}"><span class="cal-day-num">${escHtml(d.day)}</span></div>`;
   }
 
   document.addEventListener('change', (e) => {
@@ -723,13 +727,14 @@
         return;
       }
       try {
-        await api('/api/auth/change-password', {
+        const cpw = await api('/api/auth/change-password', {
           method: 'POST',
           body: JSON.stringify({
             current_password: $('pwd-current').value,
             new_password: n1,
           }),
         });
+        if (cpw.token) { token = cpw.token; localStorage.setItem(STORAGE_TOKEN, token); } // el servidor cierra las otras sesiones
         fb.textContent = '✓ Contraseña actualizada.';
         fb.hidden = false;
         $('pwd-form').reset();
@@ -769,13 +774,14 @@
   function bitCell(g) {
     if (!g.bit_date) return '<span class="muted" style="font-size:11px;">—</span>';
     const days = g.days_since_bit;
-    if (g.current_stage === 'FIRMADO') return `<span class="muted" style="font-size:11px;">${g.bit_date}</span>`;
-    if (days == null) return `<span class="muted" style="font-size:11px;">${g.bit_date}</span>`;
+    if (g.current_stage === 'FIRMADO') return `<span class="muted" style="font-size:11px;">${escHtml(g.bit_date)}</span>`;
+    if (days == null) return `<span class="muted" style="font-size:11px;">${escHtml(g.bit_date)}</span>`;
     const cls = days >= 14 ? 'red' : (days >= 11 ? 'gold' : 'gray');
-    return `<span class="tag ${cls}" title="${g.bit_date}">${days}d</span>`;
+    return `<span class="tag ${cls}" title="${escHtml(g.bit_date)}">${days}d</span>`;
   }
 
   // Mantengo hook global por si algún select dispara recarga (ej. filtro módulo)
+  { const fm = document.getElementById('filter-module'); if (fm) fm.addEventListener('change', () => { if (window._shApplyFilters) window._shApplyFilters(); }); }
   window._shApplyFilters = function () {
     const active = $$('.view.active')[0];
     if (active) loadView(active.dataset.view);
@@ -835,7 +841,7 @@
     charts.byModule = new Chart(ctx, {
       type: 'bar',
       data: {
-        labels: rows.map((r) => `M${r.number}`),
+        labels: rows.map((r) => `M${escHtml(r.number)}`),
         datasets: [
           { label: 'Invitados', data: rows.map((r) => r.total_guests), backgroundColor: 'rgba(70, 176, 168, 0.7)', borderRadius: 2 },
           { label: 'Firmados', data: rows.map((r) => r.total_signed), backgroundColor: 'rgba(217, 184, 113, 0.85)', borderRadius: 2 },
@@ -1001,18 +1007,18 @@
         const niTag = ni ? `<span class="muted" style="margin-left:8px;font-size:11px;">+${ni} No Interesado</span>` : '';
         return `
           <div class="funnel-row" data-stage="BOLETOS" style="cursor:pointer;">
-            <div class="funnel-label">${s.label}${niTag}</div>
+            <div class="funnel-label">${escHtml(s.label)}${niTag}</div>
             ${barHtml}
-            <div class="funnel-count">${s.count}</div>
+            <div class="funnel-count">${escHtml(s.count)}</div>
             ${convoHtml}
           </div>
         `;
       }
       return `
-        <div class="funnel-row" data-stage="${s.stage}" style="cursor:pointer;">
-          <div class="funnel-label">${s.label}</div>
+        <div class="funnel-row" data-stage="${escHtml(s.stage)}" style="cursor:pointer;">
+          <div class="funnel-label">${escHtml(s.label)}</div>
           <div class="funnel-bar"><div class="funnel-fill" style="width:${widthPct}%"></div></div>
-          <div class="funnel-count">${s.count}</div>
+          <div class="funnel-count">${escHtml(s.count)}</div>
           ${convoHtml}
         </div>
       `;
@@ -1053,7 +1059,7 @@
   async function openFunnelStageModal(stage) {
     const range = window._shFunnelRange || {};
     if (!range.from || !range.to) return alert('Rango de fechas no definido.');
-    openModal(`${STAGE_LABEL_FRONT[stage] || stage} · ${range.from} → ${range.to}`, '<div class="muted">Cargando...</div>');
+    openModal(`${STAGE_LABEL_FRONT[stage] || stage} · ${escHtml(range.from)} → ${escHtml(range.to)}`, '<div class="muted">Cargando...</div>');
     try {
       // Pasamos los mismos filtros activos del embudo para que la lista sea consistente.
       const filters = getFilters();
@@ -1062,7 +1068,7 @@
       window._shFunnelModal = { stage, guests: r.guests || [], range };
       renderFunnelStageModal();
     } catch (e) {
-      $('modal-body').innerHTML = `<div class="modal-body"><div class="error">${e.message}</div></div>`;
+      $('modal-body').innerHTML = `<div class="modal-body"><div class="error">${escHtml(e.message)}</div></div>`;
     }
   }
 
@@ -1097,11 +1103,11 @@
     const rows = filtered.map((g) => {
       const subTag = isBoletos
         ? `<span class="tag ${g.scan_stage === 'BOLETO_PAGO' ? 'green' : g.scan_stage === 'BOLETO_ABONADO' ? 'gold' : g.scan_stage === 'BOLETO_NO_PAGO' ? 'red' : 'gray'}">${STAGE_LABEL_FRONT[g.scan_stage] || g.scan_stage}</span>` : '';
-      const amt = (g.scan_stage === 'BOLETO_ABONADO' && g.amount != null) ? `<strong style="color:var(--gold-400);">$${g.amount}</strong>` : '';
+      const amt = (g.scan_stage === 'BOLETO_ABONADO' && g.amount != null) ? `<strong style="color:var(--gold-400);">$${escHtml(g.amount)}</strong>` : '';
       return `<tr>
-        <td><strong>${g.full_name}</strong><div class="muted" style="font-size:11px;">${g.email || ''}</div></td>
-        <td class="muted" style="font-size:12px;">${g.phone || '—'}</td>
-        <td>${g.distributor_name || '—'}</td>
+        <td><strong>${escHtml(g.full_name)}</strong><div class="muted" style="font-size:11px;">${escHtml(g.email || '')}</div></td>
+        <td class="muted" style="font-size:12px;">${escHtml(g.phone || '—')}</td>
+        <td>${escHtml(g.distributor_name || '—')}</td>
         <td>${subTag}</td>
         <td>${amt}</td>
         <td class="muted" style="font-size:11px;">${fmtLocal(g.scanned_at)}</td>
@@ -1110,7 +1116,7 @@
 
     $('modal-body').innerHTML = `<div class="modal-body" style="max-height:70vh;overflow:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap;">
-        <div class="muted" style="font-size:12px;">${filtered.length} de ${st.guests.length} invitado(s)</div>
+        <div class="muted" style="font-size:12px;">${escHtml(filtered.length)} de ${escHtml(st.guests.length)} invitado(s)</div>
         <button class="ghost-btn" id="fm-export" style="font-size:11px;">Exportar CSV</button>
       </div>
       ${chips}
@@ -1149,7 +1155,7 @@
       const r = await api('/api/stats/funnel/bit-dates' + qs(getFilters()));
       dates = r.dates || [];
     } catch (e) {
-      $('funnel-list').innerHTML = `<div class="error">${e.message}</div>`;
+      $('funnel-list').innerHTML = `<div class="error">${escHtml(e.message)}</div>`;
       return;
     }
     if (!dates.length) {
@@ -1160,7 +1166,7 @@
     // Preservar la selección previa si sigue vigente, sino elegir el B.I.T más reciente.
     const prev = bitSel.value;
     bitSel.innerHTML = dates
-      .map((d) => `<option value="${d.date}">B.I.T — ${formatBitDateLabel(d.date)} (${d.count})</option>`)
+      .map((d) => `<option value="${escHtml(d.date)}">B.I.T — ${formatBitDateLabel(d.date)} (${escHtml(d.count)})</option>`)
       .join('');
     if (prev && dates.some((d) => d.date === prev)) bitSel.value = prev;
     const chosen = bitSel.value;
@@ -1186,7 +1192,7 @@
       // Barras de cohort: cuántos de los asignados a este B.I.T continuaron.
       const rangeTxt = range.from === range.to
         ? `al B.I.T del ${formatBitDateLabel(range.from)}`
-        : `cuyo B.I.T asignado cae entre ${range.from} y ${range.to}`;
+        : `cuyo B.I.T asignado cae entre ${escHtml(range.from)} y ${escHtml(range.to)}`;
       const cohortBars = `
         <div class="overline">Ciclo B.I.T · ${total} invitado(s)</div>
         <div class="hint" style="margin-bottom:10px;">Cohorte: invitados asignados ${rangeTxt}. Inactivo = 3 días hábiles sin escaneo y no firmado.</div>
@@ -1218,12 +1224,12 @@
             ? `<span class="tag red">Inactivo · ${STAGE_LBL[g.stuck_at] || g.stuck_at || '—'}</span>`
             : `<span class="tag gold">En curso · ${STAGE_LBL[g.current_stage] || g.current_stage}</span>`;
         return `<tr>
-          <td><strong>${g.full_name}</strong><div class="muted" style="font-size:11px;">${g.email || ''}</div></td>
-          <td>${g.distributor_name || '—'}</td>
-          <td>${g.module_number ? `M${g.module_number}` : '—'}</td>
-          <td class="muted" style="font-size:11px;">${g.bit_date || '—'}</td>
-          <td class="muted" style="font-size:11px;">${g.power_talk_date || '—'}</td>
-          <td class="muted" style="font-size:11px;">${g.plan_trabajo_date || '—'}</td>
+          <td><strong>${escHtml(g.full_name)}</strong><div class="muted" style="font-size:11px;">${escHtml(g.email || '')}</div></td>
+          <td>${escHtml(g.distributor_name || '—')}</td>
+          <td>${g.module_number ? `M${escHtml(g.module_number)}` : '—'}</td>
+          <td class="muted" style="font-size:11px;">${escHtml(g.bit_date || '—')}</td>
+          <td class="muted" style="font-size:11px;">${escHtml(g.power_talk_date || '—')}</td>
+          <td class="muted" style="font-size:11px;">${escHtml(g.plan_trabajo_date || '—')}</td>
           <td class="muted" style="font-size:11px;">${g.signed_at ? String(g.signed_at).slice(0,10) : '—'}</td>
           <td class="muted" style="font-size:11px;">${lastScan}</td>
           <td>${statusTag}</td>
@@ -1247,7 +1253,7 @@
         </table></div>
       `;
     } catch (e) {
-      $('funnel-list').innerHTML = `<div class="error">${e.message}</div>`;
+      $('funnel-list').innerHTML = `<div class="error">${escHtml(e.message)}</div>`;
     }
   }
 
@@ -1264,7 +1270,7 @@
       const r = await api('/api/stats/funnel/bom-dates' + qs(getFilters()));
       dates = r.dates || [];
     } catch (e) {
-      $('funnel-list').innerHTML = `<div class="error">${e.message}</div>`;
+      $('funnel-list').innerHTML = `<div class="error">${escHtml(e.message)}</div>`;
       return;
     }
     if (!dates.length) {
@@ -1275,7 +1281,7 @@
     // Preservar la selección previa si sigue vigente, sino elegir el B.O.M más reciente.
     const prev = bomSel.value;
     bomSel.innerHTML = dates
-      .map((d) => `<option value="${d.date}">B.O.M — ${formatBitDateLabel(d.date)} (${d.count})</option>`)
+      .map((d) => `<option value="${escHtml(d.date)}">B.O.M — ${formatBitDateLabel(d.date)} (${escHtml(d.count)})</option>`)
       .join('');
     if (prev && dates.some((d) => d.date === prev)) bomSel.value = prev;
     const chosen = bomSel.value;
@@ -1295,7 +1301,7 @@
 
       const rangeTxt = range.from === range.to
         ? `del B.O.M del ${formatBitDateLabel(range.from)}`
-        : `cuyo B.O.M ocurrió entre ${range.from} y ${range.to}`;
+        : `cuyo B.O.M ocurrió entre ${escHtml(range.from)} y ${escHtml(range.to)}`;
 
       const bars = `
         <div class="overline">Ciclo B.O.M · ${total} invitado(s)</div>
@@ -1319,10 +1325,10 @@
           ? '<span class="tag green">✦ Show</span>'
           : '<span class="tag gold">Book</span>';
         return `<tr>
-          <td><strong>${g.full_name}</strong><div class="muted" style="font-size:11px;">${g.email || ''}</div></td>
-          <td>${g.distributor_name || '—'}</td>
-          <td>${g.module_number ? `M${g.module_number}` : '—'}</td>
-          <td class="muted" style="font-size:11px;">${g.bom_assigned_date || '—'}</td>
+          <td><strong>${escHtml(g.full_name)}</strong><div class="muted" style="font-size:11px;">${escHtml(g.email || '')}</div></td>
+          <td>${escHtml(g.distributor_name || '—')}</td>
+          <td>${g.module_number ? `M${escHtml(g.module_number)}` : '—'}</td>
+          <td class="muted" style="font-size:11px;">${escHtml(g.bom_assigned_date || '—')}</td>
           <td class="muted" style="font-size:11px;">${lastScan}</td>
           <td>${statusTag}</td>
         </tr>`;
@@ -1336,7 +1342,7 @@
         </table></div>
       `;
     } catch (e) {
-      $('funnel-list').innerHTML = `<div class="error">${e.message}</div>`;
+      $('funnel-list').innerHTML = `<div class="error">${escHtml(e.message)}</div>`;
     }
   }
 
@@ -1365,7 +1371,7 @@
       $('team-title').textContent = ({
         systems:            'Comparación entre sistemas',
         modules:            'Comparación entre módulos',
-        productive_leaders: `Líderes Productivos · Módulo ${me.module_number}`,
+        productive_leaders: `Líderes Productivos · Módulo ${escHtml(me.module_number)}`,
         mesa:               `Mi mesa · ${me.full_name}`,
         self:               'Mi actividad',
       })[data.kind] || 'Mi equipo';
@@ -1383,13 +1389,13 @@
     const totals = data.totals;
     const kpisHtml = totals ? `
       <div class="kpi-grid">
-        <article class="kpi"><div class="overline">Mensajes semana</div><div class="kpi-label">Total mesa</div><div class="kpi-value">${totals.messages_week}</div></article>
-        <article class="kpi"><div class="overline">Books semana</div><div class="kpi-label">Total mesa</div><div class="kpi-value">${totals.books_week}</div></article>
-        <article class="kpi"><div class="overline">B.I.T semana</div><div class="kpi-label">Boletos B.I.T</div><div class="kpi-value">${totals.bit_week}</div></article>
+        <article class="kpi"><div class="overline">Mensajes semana</div><div class="kpi-label">Total mesa</div><div class="kpi-value">${escHtml(totals.messages_week)}</div></article>
+        <article class="kpi"><div class="overline">Books semana</div><div class="kpi-label">Total mesa</div><div class="kpi-value">${escHtml(totals.books_week)}</div></article>
+        <article class="kpi"><div class="overline">B.I.T semana</div><div class="kpi-label">Boletos B.I.T</div><div class="kpi-value">${escHtml(totals.bit_week)}</div></article>
         <article class="kpi" style="border-color:var(--gold-500);">
           <div class="overline">★ Show → B.I.T</div>
           <div class="kpi-label">% conversión clave</div>
-          <div class="kpi-value">${totals.shows_to_bit_pct}%</div>
+          <div class="kpi-value">${escHtml(totals.shows_to_bit_pct)}%</div>
         </article>
       </div>
     ` : '';
@@ -1404,28 +1410,28 @@
     const rowHtml = data.rows.map((r) => {
       if (data.kind === 'systems' || data.kind === 'modules') {
         const deleteCell = data.kind === 'systems' && me.role === 'lider_supremo'
-          ? `<td><button class="ghost-btn" data-action="edit-system" data-id="${r.id}">País</button> <button class="ghost-btn" data-action="delete-system" data-id="${r.id}" data-name="${r.label.replace(/"/g,'&quot;')}" style="color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button></td>`
+          ? `<td><button class="ghost-btn" data-action="edit-system" data-id="${escHtml(r.id)}">País</button> <button class="ghost-btn" data-action="delete-system" data-id="${escHtml(r.id)}" data-name="${r.label.replace(/"/g,'&quot;')}" style="color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button></td>`
           : (data.kind === 'systems' ? '<td></td>' : '');
         return `<tr>
-          <td><strong>${r.label}</strong><div class="muted" style="font-size:11px;">${r.sublabel}</div></td>
-          <td>${r.messages_month}</td>
-          <td>${r.books_month}</td>
-          <td>${r.bit_month}</td>
-          <td><strong>${r.signed_month}</strong></td>
-          <td><span class="funnel-convo ${r.conversion_pct >= 50 ? 'good' : r.conversion_pct >= 25 ? 'mid' : 'low'}">${r.conversion_pct}%</span></td>
+          <td><strong>${escHtml(r.label)}</strong><div class="muted" style="font-size:11px;">${escHtml(r.sublabel)}</div></td>
+          <td>${escHtml(r.messages_month)}</td>
+          <td>${escHtml(r.books_month)}</td>
+          <td>${escHtml(r.bit_month)}</td>
+          <td><strong>${escHtml(r.signed_month)}</strong></td>
+          <td><span class="funnel-convo ${r.conversion_pct >= 50 ? 'good' : r.conversion_pct >= 25 ? 'mid' : 'low'}">${escHtml(r.conversion_pct)}%</span></td>
           ${deleteCell}
         </tr>`;
       }
       if (data.kind === 'productive_leaders') {
         return `<tr>
-          <td><strong>${r.label}</strong><div class="muted" style="font-size:11px;">${r.sublabel}</div></td>
-          <td>${r.messages_today}</td>
-          <td>${r.messages_week}</td>
-          <td>${r.messages_month}</td>
-          <td>${r.books_month}</td>
-          <td>${r.bit_week}</td>
-          <td><strong>${r.signed_month}</strong></td>
-          <td><span class="funnel-convo ${r.conversion_pct >= 50 ? 'good' : r.conversion_pct >= 25 ? 'mid' : 'low'}">${r.conversion_pct}%</span></td>
+          <td><strong>${escHtml(r.label)}</strong><div class="muted" style="font-size:11px;">${escHtml(r.sublabel)}</div></td>
+          <td>${escHtml(r.messages_today)}</td>
+          <td>${escHtml(r.messages_week)}</td>
+          <td>${escHtml(r.messages_month)}</td>
+          <td>${escHtml(r.books_month)}</td>
+          <td>${escHtml(r.bit_week)}</td>
+          <td><strong>${escHtml(r.signed_month)}</strong></td>
+          <td><span class="funnel-convo ${r.conversion_pct >= 50 ? 'good' : r.conversion_pct >= 25 ? 'mid' : 'low'}">${escHtml(r.conversion_pct)}%</span></td>
         </tr>`;
       }
       // mesa
@@ -1433,17 +1439,17 @@
         ? '<span class="tag red">⚠ 48h+</span>'
         : '<span class="tag green">Activo</span>';
       return `<tr>
-        <td><strong>${r.label}</strong><div class="muted" style="font-size:11px;">${r.sublabel}</div></td>
-        <td>${r.messages_today}</td>
-        <td>${r.messages_week}</td>
-        <td>${r.messages_month}</td>
-        <td>${r.books_week}</td>
-        <td>${r.shows_week}</td>
-        <td><strong>${r.bit_week}</strong></td>
-        <td><span class="funnel-convo ${r.conversion_pct >= 50 ? 'good' : r.conversion_pct >= 25 ? 'mid' : 'low'}">${r.conversion_pct}%</span></td>
+        <td><strong>${escHtml(r.label)}</strong><div class="muted" style="font-size:11px;">${escHtml(r.sublabel)}</div></td>
+        <td>${escHtml(r.messages_today)}</td>
+        <td>${escHtml(r.messages_week)}</td>
+        <td>${escHtml(r.messages_month)}</td>
+        <td>${escHtml(r.books_week)}</td>
+        <td>${escHtml(r.shows_week)}</td>
+        <td><strong>${escHtml(r.bit_week)}</strong></td>
+        <td><span class="funnel-convo ${r.conversion_pct >= 50 ? 'good' : r.conversion_pct >= 25 ? 'mid' : 'low'}">${escHtml(r.conversion_pct)}%</span></td>
         <td>${status}</td>
       </tr>`;
-    }).join('') || `<tr><td colspan="${headers.length}" class="muted">Sin datos.</td></tr>`;
+    }).join('') || `<tr><td colspan="${escHtml(headers.length)}" class="muted">Sin datos.</td></tr>`;
 
     return `
       ${kpisHtml}
@@ -1461,13 +1467,13 @@
     const s = data.self;
     return `
       <div class="kpi-grid">
-        <article class="kpi"><div class="overline">Mensajes hoy</div><div class="kpi-label">Tu actividad</div><div class="kpi-value">${s.messages_today}</div></article>
-        <article class="kpi"><div class="overline">Mensajes semana</div><div class="kpi-label">Últimos 7 días</div><div class="kpi-value">${s.messages_week}</div></article>
-        <article class="kpi"><div class="overline">Books mes</div><div class="kpi-label">Total mes</div><div class="kpi-value">${s.books_month}</div></article>
+        <article class="kpi"><div class="overline">Mensajes hoy</div><div class="kpi-label">Tu actividad</div><div class="kpi-value">${escHtml(s.messages_today)}</div></article>
+        <article class="kpi"><div class="overline">Mensajes semana</div><div class="kpi-label">Últimos 7 días</div><div class="kpi-value">${escHtml(s.messages_week)}</div></article>
+        <article class="kpi"><div class="overline">Books mes</div><div class="kpi-label">Total mes</div><div class="kpi-value">${escHtml(s.books_month)}</div></article>
         <article class="kpi" style="border-color:var(--gold-500);">
           <div class="overline">★ Msgs → Book</div>
           <div class="kpi-label">% conversión personal</div>
-          <div class="kpi-value">${s.books_to_message_pct}%</div>
+          <div class="kpi-value">${escHtml(s.books_to_message_pct)}%</div>
         </article>
       </div>
       <article class="panel">
@@ -1476,10 +1482,10 @@
           <thead><tr><th>Invitado</th><th>Etapa</th><th>Color</th><th>B.I.T</th></tr></thead>
           <tbody>${(data.guests || []).map((g) => `
             <tr>
-              <td><strong>${g.full_name}</strong></td>
+              <td><strong>${escHtml(g.full_name)}</strong></td>
               <td><span class="tag gold">${stageLabels[g.current_stage] || g.current_stage}</span></td>
               <td>${colorChip(g.color)}</td>
-              <td>${g.bit_date || '<span class="muted">—</span>'}</td>
+              <td>${escHtml(g.bit_date || '<span class="muted">—</span>')}</td>
             </tr>
           `).join('') || '<tr><td colspan="4" class="muted">Sin seguimientos.</td></tr>'}</tbody>
         </table></div>
@@ -1509,21 +1515,21 @@
       ? data.modules.filter((m) => String(m.id) === String(topbarModule))
       : data.modules;
     $('modules-tbody').innerHTML = visibleModules.map((m) => {
-      const sysCell = showSystemCol ? `<td><span class="muted" style="font-size:12px;">${m.system_name || '—'}</span></td>` : '';
+      const sysCell = showSystemCol ? `<td><span class="muted" style="font-size:12px;">${escHtml(m.system_name || '—')}</span></td>` : '';
       const editBtn = me.role === 'lider_supremo'
-        ? `<button class="ghost-btn" data-action="edit-mod" data-id="${m.id}" data-number="${m.number}" data-name="${m.name.replace(/"/g, '&quot;')}" data-system-id="${m.system_id || ''}">Editar</button>`
+        ? `<button class="ghost-btn" data-action="edit-mod" data-id="${m.id}" data-number="${m.number}" data-name="${escHtml(m.name)}" data-system-id="${m.system_id || ''}">Editar</button>`
         : '';
       const actions = canManage ? `
         ${editBtn}
-        <button class="ghost-btn" data-action="toggle-mod" data-id="${m.id}" data-active="${m.active}" style="margin-left:6px;">${m.active ? 'Desactivar' : 'Reactivar'}</button>
-        <button class="ghost-btn" data-action="delete-mod" data-id="${m.id}" data-name="${m.name.replace(/"/g, '&quot;')}" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button>
+        <button class="ghost-btn" data-action="toggle-mod" data-id="${escHtml(m.id)}" data-active="${escHtml(m.active)}" style="margin-left:6px;">${m.active ? 'Desactivar' : 'Reactivar'}</button>
+        <button class="ghost-btn" data-action="delete-mod" data-id="${m.id}" data-name="${escHtml(m.name)}" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button>
       ` : '';
       return `
         <tr>
-          <td><strong style="color:var(--gold-400);">M${m.number}</strong></td>
-          <td>${m.name}</td>
+          <td><strong style="color:var(--gold-400);">M${escHtml(m.number)}</strong></td>
+          <td>${escHtml(m.name)}</td>
           ${sysCell}
-          <td>${m.member_count}</td>
+          <td>${escHtml(m.member_count)}</td>
           <td><span class="tag ${m.active ? 'green' : 'gray'}">${m.active ? 'Activo' : 'Inactivo'}</span></td>
           <td>${actions}</td>
         </tr>
@@ -1555,7 +1561,7 @@
     const sel = $('filter-module');
     const cur = sel.value;
     sel.innerHTML = '<option value="">Todos los módulos</option>' +
-      cachedModules.map((m) => `<option value="${m.id}">M${m.number} — ${m.name}</option>`).join('');
+      cachedModules.map((m) => `<option value="${escHtml(m.id)}">M${escHtml(m.number)} — ${escHtml(m.name)}</option>`).join('');
     if (cur) sel.value = cur;
     // Si no es system_leader, ocultar el filtro (siempre filtra a su módulo)
     $('filter-module-wrap').style.display = me.role === 'system_leader' ? '' : 'none';
@@ -1598,15 +1604,15 @@
   }
   function systemsOptions(selectedId) {
     return cachedSystems.map((s) =>
-      `<option value="${s.id}" ${String(s.id) === String(selectedId) ? 'selected' : ''}>${s.nombre}</option>`
+      `<option value="${escHtml(s.id)}" ${String(s.id) === String(selectedId) ? 'selected' : ''}>${escHtml(s.nombre)}</option>`
     ).join('');
   }
 
   async function openEditModuleModal(d) {
     await fetchSystems();
     const sysOpts = systemsOptions(d.systemId);
-    openModal(`Editar módulo M${d.number}`, `
-      <div class="field"><label>Nombre</label><input type="text" id="em-name" value="${d.name}" /></div>
+    openModal(`Editar módulo M${escHtml(d.number)}`, `
+      <div class="field"><label>Nombre</label><input type="text" id="em-name" value="${escHtml(d.name)}" /></div>
       <div class="field"><label>Sistema</label><select id="em-system">${sysOpts}</select></div>
       <p class="hint" style="margin: 0 0 14px;">Cambiar el sistema mueve este módulo a otra oficina. Los usuarios del módulo se quedan donde están.</p>
       <button class="primary" id="em-save">Guardar cambios</button>
@@ -1632,10 +1638,10 @@
     const roleOpts = ROLES_FOR_EDIT.map((r) => `<option value="${r}" ${r === u.role ? 'selected' : ''}>${ROLE_LABEL[r]}</option>`).join('');
     const sysOpts = systemsOptions(u.system_id);
     const modOpts = cachedModules.map((m) =>
-      `<option value="${m.id}" ${m.id === u.module_id ? 'selected' : ''}>M${m.number} — ${m.name}${m.system_name ? ' · ' + m.system_name : ''}</option>`
+      `<option value="${escHtml(m.id)}" ${m.id === u.module_id ? 'selected' : ''}>M${escHtml(m.number)} — ${escHtml(m.name)}${m.system_name ? ' · ' + m.system_name : ''}</option>`
     ).join('');
     const plOpts = cachedProductiveLeaders.map((p) =>
-      `<option value="${p.id}" ${p.id === u.productive_leader_id ? 'selected' : ''}>${mesaOwnerLabel(p)}</option>`
+      `<option value="${escHtml(p.id)}" ${p.id === u.productive_leader_id ? 'selected' : ''}>${mesaOwnerLabel(p)}</option>`
     ).join('');
 
     // Roles múltiples: lider_supremo puede agregar/quitar cualquier rol
@@ -1654,14 +1660,14 @@
     `).join('');
 
     openModal(`Editar usuario — ${u.full_name}`, `
-      <div class="field"><label>Nombre completo</label><input type="text" id="eu-name" value="${(u.full_name || '').replace(/"/g, '&quot;')}" /></div>
-      <div class="field"><label>Correo</label><input type="email" id="eu-email" value="${u.email || ''}" /></div>
-      <div class="field"><label>Celular</label><input type="text" id="eu-phone" value="${u.phone || ''}" /></div>
+      <div class="field"><label>Nombre completo</label><input type="text" id="eu-name" value="${escHtml(u.full_name || '')}" /></div>
+      <div class="field"><label>Correo</label><input type="email" id="eu-email" value="${escHtml(u.email || '')}" /></div>
+      <div class="field"><label>Celular</label><input type="text" id="eu-phone" value="${escHtml(u.phone || '')}" /></div>
       <div class="field"><label>Rol</label><select id="eu-role">${roleOpts}</select></div>
       <div class="field" id="eu-system-wrap"><label>Sistema</label><select id="eu-system"><option value="">(ninguno — cross-system)</option>${sysOpts}</select></div>
       <div class="field"><label>Módulo</label><select id="eu-module"><option value="">(ninguno)</option>${modOpts}</select></div>
       <div class="field"><label>Líder Productivo (mesa)</label><select id="eu-pl"><option value="">(ninguno)</option>${plOpts}</select></div>
-      ${u.pending_productive_leader_name ? `<div class="hint hint--positive" style="margin: -8px 0 14px;">⌛ El usuario escribió a mano: <strong>${u.pending_productive_leader_name}</strong> — todavía no está registrado. Asignalo arriba cuando lo esté; se limpia solo.</div>` : ''}
+      ${u.pending_productive_leader_name ? `<div class="hint hint--positive" style="margin: -8px 0 14px;">⌛ El usuario escribió a mano: <strong>${escHtml(u.pending_productive_leader_name)}</strong> — todavía no está registrado. Asignalo arriba cuando lo esté; se limpia solo.</div>` : ''}
       <div class="field" id="eu-extra-roles-wrap">
         <label>Roles adicionales (además del principal)</label>
         <div style="display:flex;flex-wrap:wrap;gap:10px;">${extraRolesHtml}</div>
@@ -1836,7 +1842,7 @@
 
     const opts = pls.map((pl) => {
       const modTag = pl.module_number ? ' · M' + pl.module_number : '';
-      return `<option value="${pl.id}" data-module="${pl.module_id || ''}">${pl.full_name}${modTag}</option>`;
+      return `<option value="${escHtml(pl.id)}" data-module="${escHtml(pl.module_id || '')}">${escHtml(pl.full_name)}${modTag}</option>`;
     }).join('');
 
     openModal('Asignar líder de mesa', `
@@ -1883,13 +1889,12 @@
   }
 
   // ============ Líder Supremo: cifras de usuarios y correo a todos ============
-  const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtDay = (d) => { const [y, m, dd] = String(d).split('-'); return `${parseInt(dd, 10)} ${MONTHS_SHORT_ES[parseInt(m, 10) - 1].toLowerCase()} ${y}`; };
   function userStatsHtml(st) {
     const monthName = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'][parseInt(st.month.slice(5), 10) - 1];
     return `<div class="kpi-grid kpi-grid--2">
-        <article class="kpi"><div class="overline">Registrados</div><div class="kpi-label">Usuarios en la plataforma</div><div class="kpi-value">${st.registered}</div><div class="kpi-sub">${st.active_accounts} con la cuenta activa</div></article>
-        <article class="kpi"><div class="overline">Uso de ${monthName}</div><div class="kpi-label">Entraron al menos una vez este mes</div><div class="kpi-value">${st.used_month}</div><div class="kpi-sub">${st.used_pct}% de los registrados</div></article>
+        <article class="kpi"><div class="overline">Registrados</div><div class="kpi-label">Usuarios en la plataforma</div><div class="kpi-value">${escHtml(st.registered)}</div><div class="kpi-sub">${escHtml(st.active_accounts)} con la cuenta activa</div></article>
+        <article class="kpi"><div class="overline">Uso de ${monthName}</div><div class="kpi-label">Entraron al menos una vez este mes</div><div class="kpi-value">${escHtml(st.used_month)}</div><div class="kpi-sub">${escHtml(st.used_pct)}% de los registrados</div></article>
       </div>
       <p class="hint stats-note">Cuenta a quien entró a la plataforma al menos un día del mes.${st.tracking_since ? ` El registro de entradas empezó el ${fmtDay(st.tracking_since)}; los días anteriores se calculan con la actividad que dejó cada persona (mensajes, XP y escaneos).` : ''}</p>`;
   }
@@ -1908,10 +1913,10 @@
     box.hidden = false;
     const k = (over, label, n, sub) => `<article class="kpi"><div class="overline">${over}</div><div class="kpi-label">${label}</div><div class="kpi-value">${n}</div><div class="kpi-sub">${sub}</div></article>`;
     box.innerHTML = `<div class="kpi-grid kpi-grid--4">
-        ${k('Correos', 'Enviados a usuarios', t.sent, t.failed ? `${t.failed} no se pudieron enviar` : 'Todos los comunicados')}
-        ${k('Entregados', 'Llegaron a la bandeja', t.delivered, t.sent ? `${t.delivered_pct}% de los enviados` : '—')}
-        ${k('Abiertos', 'Los abrieron', t.opened, t.delivered || t.sent ? `${t.opened_pct}% de los entregados` : '—')}
-        ${k('Rebotados', 'No llegaron (correo inválido)', t.bounced, t.sent ? `${t.bounced_pct}% de los enviados${t.complained ? ` · ${t.complained} como spam` : ''}` : '—')}
+        ${k('Correos', 'Enviados a usuarios', t.sent, t.failed ? `${escHtml(t.failed)} no se pudieron enviar` : 'Todos los comunicados')}
+        ${k('Entregados', 'Llegaron a la bandeja', t.delivered, t.sent ? `${escHtml(t.delivered_pct)}% de los enviados` : '—')}
+        ${k('Abiertos', 'Los abrieron', t.opened, t.delivered || t.sent ? `${escHtml(t.opened_pct)}% de los entregados` : '—')}
+        ${k('Rebotados', 'No llegaron (correo inválido)', t.bounced, t.sent ? `${escHtml(t.bounced_pct)}% de los enviados${t.complained ? ` · ${escHtml(t.complained)} como spam` : ''}` : '—')}
       </div>${t.sent && !t.tracking ? '<p class="hint stats-note">Entregados, abiertos y rebotados aparecen cuando el servicio de correo avisa a la plataforma (webhook de Resend). Aún no ha llegado ningún aviso.</p>' : '<p class="hint stats-note">Las aperturas son aproximadas: algunos programas de correo las ocultan o las cuentan sin que la persona abra el mensaje.</p>'}`;
   }
 
@@ -1925,7 +1930,7 @@
       $('announce-list').innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Asunto</th><th>Para</th><th>Fecha</th><th>Estado</th><th>Enviados</th><th>Entregados</th><th>Abiertos</th><th>Rebotados</th><th>Fallidos</th></tr></thead><tbody>${d.announcements.map((a) => `<tr>
         <td>${escHtml(a.subject)}</td><td>${a.roles ? a.roles.split(',').map((r) => (ROLE_OPTIONS.find((o) => o[0] === r) || [r, r])[1]).join(', ') : 'Todos'}</td><td>${escHtml(String(a.created_at).slice(0, 16))}</td>
         <td>${a.status === 'sending' ? '<span class="tag gold">Enviando…</span>' : '<span class="tag green">Terminado</span>'}</td>
-        <td>${a.sent} de ${a.total}${a.skipped ? ` <span class="muted">(${a.skipped} omitidos)</span>` : ''}</td><td>${a.delivered}</td><td>${a.opened}</td><td>${a.bounced || '—'}</td><td>${a.failed || '—'}</td></tr>`).join('')}</tbody></table></div>`;
+        <td>${escHtml(a.sent)} de ${escHtml(a.total)}${a.skipped ? ` <span class="muted">(${escHtml(a.skipped)} omitidos)</span>` : ''}</td><td>${escHtml(a.delivered)}</td><td>${escHtml(a.opened)}</td><td>${escHtml(a.bounced || '—')}</td><td>${escHtml(a.failed || '—')}</td></tr>`).join('')}</tbody></table></div>`;
       if (d.announcements.some((a) => a.status === 'sending') && document.querySelector('.view.active[data-view="users"]')) announceTimer = setTimeout(loadAnnouncements, 4000);
     } catch (e) { /* silencioso */ }
   }
@@ -1953,7 +1958,7 @@
       Object.entries(p.by_role || {}).forEach(([k, n]) => { const el = document.querySelector(`[data-an-count="${k}"]`); if (el) el.textContent = `(${n})`; });
       if (p.error) { el.textContent = p.error; return; }
       const sk = p.skipped; const skipped = sk.invalid + sk.suppressed + sk.optout + sk.duplicate;
-      el.innerHTML = `Se enviará a <strong>${p.recipients}</strong> de ${p.users} usuarios${skipped ? ` <span class="muted">(se omiten ${skipped}: sin correo válido, repetidos, rebotados o dados de baja)</span>` : ''}.`;
+      el.innerHTML = `Se enviará a <strong>${escHtml(p.recipients)}</strong> de ${escHtml(p.users)} usuarios${skipped ? ` <span class="muted">(se omiten ${skipped}: sin correo válido, repetidos, rebotados o dados de baja)</span>` : ''}.`;
     } catch (e) { el.textContent = 'No se pudo calcular los destinatarios.'; }
   }
   function announceBody() { return { subject: $('an-subject').value, body: $('an-body').value, include_inactive: $('an-inactive').checked, roles: announceRoles() }; }
@@ -2004,27 +2009,27 @@
                 : '<span class="tag green">Activo</span>'));
       return `
         <tr>
-          <td><strong>${u.full_name}</strong>${u.email ? `<div class="muted" style="font-size:12px;">${u.email}</div>` : ''}</td>
+          <td><strong>${escHtml(u.full_name)}</strong>${u.email ? `<div class="muted" style="font-size:12px;">${escHtml(u.email)}</div>` : ''}</td>
           <td>${canEditRoleOf(u)
-            ? `<span class="tag gold role-edit" data-id="${u.id}" data-role="${u.role}" data-module-id="${u.module_id || ''}" data-system-id="${u.system_id || ''}" data-name="${u.full_name.replace(/"/g, '&quot;')}" title="Click para cambiar el rol" style="cursor:pointer;">${u.role_label} ▾</span>`
-            : `<span class="tag gold">${u.role_label}</span>`}${extraRoleBadges(u)}</td>
-          <td>${u.bhip_rank ? `<span class="tag" style="background:rgba(46,139,139,0.18);color:var(--teal-400);border-color:rgba(70,176,168,0.3);">${u.bhip_rank}</span>` : '—'}</td>
-          <td>${u.module_number ? `M${u.module_number}` : '—'}</td>
+            ? `<span class="tag gold role-edit" data-id="${u.id}" data-role="${u.role}" data-module-id="${u.module_id || ''}" data-system-id="${u.system_id || ''}" data-name="${escHtml(u.full_name)}" title="Click para cambiar el rol" style="cursor:pointer;">${u.role_label} ▾</span>`
+            : `<span class="tag gold">${escHtml(u.role_label)}</span>`}${extraRoleBadges(u)}</td>
+          <td>${u.bhip_rank ? `<span class="tag" style="background:rgba(46,139,139,0.18);color:var(--teal-400);border-color:rgba(70,176,168,0.3);">${escHtml(u.bhip_rank)}</span>` : '—'}</td>
+          <td>${u.module_number ? `M${escHtml(u.module_number)}` : '—'}</td>
           <td>${u.productive_leader_name
             ? u.productive_leader_name
             : (u.pending_productive_leader_name
-                ? `<span class="tag gold" title="Escrito a mano, todavía no está registrado en el sistema">⌛ ${u.pending_productive_leader_name}</span>`
+                ? `<span class="tag gold" title="Escrito a mano, todavía no está registrado en el sistema">⌛ ${escHtml(u.pending_productive_leader_name)}</span>`
                 : '—')}</td>
           <td>${(me.role === 'lider_supremo' || me.role === 'system_leader' || me.role === 'module_leader')
-            ? `<span class="code-pill code-edit" data-id="${u.id}" data-code="${u.distributor_code}" data-name="${u.full_name.replace(/"/g, '&quot;')}" title="Click para editar el ID de distribuidor" style="cursor:pointer;">${u.distributor_code} ✎</span>`
-            : `<span class="code-pill">${u.distributor_code}</span>`}</td>
+            ? `<span class="code-pill code-edit" data-id="${u.id}" data-code="${u.distributor_code}" data-name="${escHtml(u.full_name)}" title="Click para editar el ID de distribuidor" style="cursor:pointer;">${u.distributor_code} ✎</span>`
+            : `<span class="code-pill">${escHtml(u.distributor_code)}</span>`}</td>
           <td><span class="${blocked ? 'tag red' : ''}">${lastTxt}</span></td>
           <td>${pendingTag}</td>
-          <td>${(me.role === 'lider_supremo' || me.role === 'system_leader') ? `<button class="ghost-btn" data-action="edit-user" data-id="${u.id}" style="margin-right:6px;">Editar</button>` : ''}${(me.role === 'lider_supremo' || me.role === 'system_leader' || me.role === 'module_leader')
-            ? `<button class="ghost-btn" data-action="edit-rank" data-id="${u.id}" data-rank="${u.bhip_rank || ''}">Rango</button>
-               <button class="ghost-btn" data-action="reset-pwd" data-id="${u.id}" data-name="${u.full_name.replace(/"/g, '&quot;')}" data-email="${u.email || ''}" style="margin-left:6px;">Reset pwd</button>
-               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id && u.role !== 'lider_supremo' ? `<button class="ghost-btn" data-action="toggle-active" data-id="${u.id}" data-active="${u.active ? 1 : 0}" data-name="${u.full_name.replace(/"/g, '&quot;')}" style="margin-left:6px;${u.active ? 'color:#FFB347;border-color:rgba(255,179,71,0.35);' : 'color:var(--teal-400);border-color:rgba(70,176,168,0.35);'}">${u.active ? 'Desactivar' : 'Activar'}</button>` : ''}
-               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id ? `<button class="ghost-btn" data-action="delete-user" data-id="${u.id}" data-name="${u.full_name.replace(/"/g, '&quot;')}" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button>` : ''}`
+          <td>${(me.role === 'lider_supremo' || me.role === 'system_leader') ? `<button class="ghost-btn" data-action="edit-user" data-id="${escHtml(u.id)}" style="margin-right:6px;">Editar</button>` : ''}${(me.role === 'lider_supremo' || me.role === 'system_leader' || me.role === 'module_leader')
+            ? `<button class="ghost-btn" data-action="edit-rank" data-id="${escHtml(u.id)}" data-rank="${escHtml(u.bhip_rank || '')}">Rango</button>
+               <button class="ghost-btn" data-action="reset-pwd" data-id="${u.id}" data-name="${escHtml(u.full_name)}" data-email="${u.email || ''}" style="margin-left:6px;">Reset pwd</button>
+               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id && u.role !== 'lider_supremo' ? `<button class="ghost-btn" data-action="toggle-active" data-id="${u.id}" data-active="${u.active ? 1 : 0}" data-name="${escHtml(u.full_name)}" style="margin-left:6px;${u.active ? 'color:#FFB347;border-color:rgba(255,179,71,0.35);' : 'color:var(--teal-400);border-color:rgba(70,176,168,0.35);'}">${u.active ? 'Desactivar' : 'Activar'}</button>` : ''}
+               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id ? `<button class="ghost-btn" data-action="delete-user" data-id="${u.id}" data-name="${escHtml(u.full_name)}" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button>` : ''}`
             : ''}</td>
         </tr>
       `;
@@ -2117,7 +2122,7 @@
     const ROLE_LABELS_MAP = { lider_supremo:'Líder Supremo', system_leader:'Líder de Sistema', module_leader:'Líder de Módulo', productive_leader:'Líder Productivo', distributor:'Profesional Activo' };
     const roleOpts = allowedRoles.map((r) => `<option value="${r}">${ROLE_LABELS_MAP[r]}</option>`).join('');
     const rankOpts = BHIP_RANKS.map((r) => `<option value="${r}" ${r==='Profesional'?'selected':''}>${r}</option>`).join('');
-    const moduleOpts = cachedModules.map((m) => `<option value="${m.id}">M${m.number} — ${m.name}</option>`).join('');
+    const moduleOpts = cachedModules.map((m) => `<option value="${escHtml(m.id)}">M${escHtml(m.number)} — ${escHtml(m.name)}</option>`).join('');
 
     openModal('Nuevo usuario', `
       <div class="field"><label>ID de Distribuidor BHIP</label><input id="nu-code" type="text" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:2px;" placeholder="Ej. 1340" required /></div>
@@ -2140,7 +2145,7 @@
       const modId = $('nu-module').value;
       $('nu-pl-wrap').style.display = role === 'distributor' ? '' : 'none';
       const pls = cachedProductiveLeaders.filter((p) => !modId || p.module_id == modId || !p.module_id);
-      $('nu-pl').innerHTML = pls.length ? pls.map((p) => `<option value="${p.id}">${mesaOwnerLabel(p)}</option>`).join('') : '<option value="">— sin líder productivo —</option>';
+      $('nu-pl').innerHTML = pls.length ? pls.map((p) => `<option value="${escHtml(p.id)}">${mesaOwnerLabel(p)}</option>`).join('') : '<option value="">— sin líder productivo —</option>';
       $('nu-module-wrap').style.display = (role === 'system_leader' || role === 'lider_supremo') ? 'none' : '';
       // Campo "nombre del sistema" solo si actor es lider_supremo creando un SL
       const ssWrap = $('nu-system-name-wrap');
@@ -2232,7 +2237,7 @@
     const headers = ['Invitado','Correo','Teléfono','Distribuidor','Código distribuidor','Módulo','Etapa','Color','B.I.T','Power Talk','Firmado mes','Registrado','Último escaneo'];
     const rows = guests.map((g) => [
       g.full_name, g.email, g.phone, g.distributor_name, g.distributor_code,
-      g.module_number ? `M${g.module_number}` : '',
+      g.module_number ? `M${escHtml(g.module_number)}` : '',
       stageLabels[g.current_stage] || g.current_stage,
       g.color || '',
       g.bit_date || '',
@@ -2270,7 +2275,7 @@
         try {
           const r = await api('/api/systems');
           sysSel.innerHTML = '<option value="">Todos los sistemas</option>' +
-            (r.systems || []).map((s) => `<option value="${s.id}">${s.nombre}</option>`).join('');
+            (r.systems || []).map((s) => `<option value="${escHtml(s.id)}">${escHtml(s.nombre)}</option>`).join('');
           sysSel.style.display = '';
         } catch (e) { /* silent */ }
       }
@@ -2280,7 +2285,7 @@
         try {
           const r = await api('/api/modules');
           modSel.innerHTML = '<option value="">Todos los módulos</option>' +
-            (r.modules || []).map((m) => `<option value="${m.id}">M${m.number} — ${m.name}${m.system_name ? ' · ' + m.system_name : ''}</option>`).join('');
+            (r.modules || []).map((m) => `<option value="${escHtml(m.id)}">M${escHtml(m.number)} — ${escHtml(m.name)}${m.system_name ? ' · ' + m.system_name : ''}</option>`).join('');
           modSel.style.display = '';
         } catch (e) { /* silent */ }
       }
@@ -2298,7 +2303,7 @@
       const dates = r.dates || [];
       const prev = sel.value;
       sel.innerHTML = '<option value="">Todos los Ciclos B.O.M</option>' +
-        dates.map((d) => `<option value="${d.date}">B.O.M — ${formatBitDateLabel(d.date)} (${d.count})</option>`).join('');
+        dates.map((d) => `<option value="${escHtml(d.date)}">B.O.M — ${formatBitDateLabel(d.date)} (${escHtml(d.count)})</option>`).join('');
       if (prev && dates.some((d) => d.date === prev)) sel.value = prev;
     } catch (e) { /* silent */ }
   }
@@ -2340,22 +2345,22 @@
         ? `<span class="tag green">✦ ${stageLabels[g.current_stage] || g.current_stage}</span>`
         : `<span class="tag gold" ${editable ? 'style="cursor:pointer;text-decoration:underline dotted;" title="Click para cambiar etapa"' : ''}>${stageLabels[g.current_stage] || g.current_stage}</span>`;
       const stageTag = editable
-        ? `<span data-action="edit-stage" data-id="${g.id}" data-name="${g.full_name.replace(/"/g, '&quot;')}" data-stage="${g.current_stage}">${stageInner}</span>`
+        ? `<span data-action="edit-stage" data-id="${g.id}" data-name="${escHtml(g.full_name)}" data-stage="${g.current_stage}">${stageInner}</span>`
         : stageInner;
       const wgInfo = wgByGuest[g.id] || { status: 'none' };
       const wgBadge = WG_BADGE[wgInfo.status] || WG_BADGE.none;
       const wgCell = (!wgInfo.status || wgInfo.status === 'none')
         ? `<span class="muted" style="font-size:11px;">—</span>`
-        : `<span class="tag ${wgBadge.tag}" title="${wgInfo.total_weeks || 0} sem · máx consec: ${wgInfo.max_consecutive_weeks || 0}">${wgBadge.icon} ${wgBadge.label}</span>`;
+        : `<span class="tag ${escHtml(wgBadge.tag)}" title="${wgInfo.total_weeks || 0} sem · máx consec: ${wgInfo.max_consecutive_weeks || 0}">${escHtml(wgBadge.icon)} ${escHtml(wgBadge.label)}</span>`;
 
       let actions = '';
       if (isSigned) {
         actions = `<span class="muted" style="font-size:11px;">Ya firmado</span>`;
       } else {
-        actions = `<button class="ghost-btn" data-action="mark-signed" data-id="${g.id}" data-name="${g.full_name.replace(/"/g, '&quot;')}">Firmar</button>`;
+        actions = `<button class="ghost-btn" data-action="mark-signed" data-id="${g.id}" data-name="${escHtml(g.full_name)}">Firmar</button>`;
       }
       if (canEditColor()) {
-        actions += ` <button class="ghost-btn" data-action="edit-color" data-id="${g.id}" data-name="${g.full_name.replace(/"/g, '&quot;')}" data-color="${g.color || 'none'}" style="margin-left:6px;">Color</button>`;
+        actions += ` <button class="ghost-btn" data-action="edit-color" data-id="${g.id}" data-name="${escHtml(g.full_name)}" data-color="${g.color || 'none'}" style="margin-left:6px;">Color</button>`;
       }
 
       const lastScan = fmtLocal(g.last_scan_at);
@@ -2363,22 +2368,22 @@
       const BOLETO_CLS = { BOLETO_PAGO:'green', BOLETO_ABONADO:'gold', BOLETO_NO_PAGO:'red', BOLETO_NO_INTERESADO:'gray' };
       const BOLETO_TXT = { BOLETO_PAGO:'Pago', BOLETO_ABONADO:'Abonado', BOLETO_NO_PAGO:'No Pago', BOLETO_NO_INTERESADO:'No Interesado' };
       const boletoCell = g.boleto_sub_stage
-        ? `<span class="tag ${BOLETO_CLS[g.boleto_sub_stage] || 'gray'}" style="font-size:10px;">${BOLETO_TXT[g.boleto_sub_stage] || '—'}</span>${g.boleto_sub_stage === 'BOLETO_ABONADO' && g.boleto_amount != null ? ` <strong style="font-size:11px;color:var(--gold-400);">$${g.boleto_amount}</strong>` : ''}`
+        ? `<span class="tag ${BOLETO_CLS[g.boleto_sub_stage] || 'gray'}" style="font-size:10px;">${BOLETO_TXT[g.boleto_sub_stage] || '—'}</span>${g.boleto_sub_stage === 'BOLETO_ABONADO' && g.boleto_amount != null ? ` <strong style="font-size:11px;color:var(--gold-400);">$${escHtml(g.boleto_amount)}</strong>` : ''}`
         : `<span class="muted" style="font-size:11px;">—</span>`;
       return `
-        <tr data-action="show-history" data-id="${g.id}" data-name="${g.full_name.replace(/"/g, '&quot;')}" style="cursor:pointer;">
-          <td><strong>${g.full_name}</strong><div class="muted" style="font-size:12px;">${g.email || '—'}</div></td>
-          <td><span class="muted" style="font-size:12px;">${g.phone || '—'}</span></td>
-          <td>${g.distributor_name}</td>
-          <td>${g.module_number ? `M${g.module_number}` : '—'}</td>
-          <td onclick="if(event.target.closest('[data-action=edit-stage]'))event.stopPropagation();">${stageTag}</td>
+        <tr data-action="show-history" data-id="${g.id}" data-name="${escHtml(g.full_name)}" style="cursor:pointer;">
+          <td><strong>${escHtml(g.full_name)}</strong><div class="muted" style="font-size:12px;">${escHtml(g.email || '—')}</div></td>
+          <td><span class="muted" style="font-size:12px;">${escHtml(g.phone || '—')}</span></td>
+          <td>${escHtml(g.distributor_name)}</td>
+          <td>${g.module_number ? `M${escHtml(g.module_number)}` : '—'}</td>
+          <td data-stop-stage="1">${stageTag}</td>
           <td>${boletoCell}</td>
           <td>${colorChip(g.color, g.color_manual)}</td>
           <td class="muted" style="font-size:12px;">${(g.created_at || '').slice(0, 10)}</td>
           <td class="muted" style="font-size:12px;">${lastScan}</td>
           <td>${bitCell(g)}</td>
           <td>${wgCell}</td>
-          <td onclick="event.stopPropagation();">${actions}</td>
+          <td data-stop="1">${actions}</td>
         </tr>
       `;
     }).join('') : '<tr><td colspan="12" class="muted">Sin invitados en el rango seleccionado.</td></tr>';
@@ -2389,6 +2394,9 @@
     $('guests-tbody').querySelectorAll('[data-action=edit-color]').forEach((b) => {
       b.addEventListener('click', () => openColorModal(b.dataset.id, b.dataset.name, b.dataset.color));
     });
+    // Estas celdas no abren el historial al tocarlas (antes lo hacía un atributo en línea, que la política de seguridad no permite).
+    $('guests-tbody').querySelectorAll('td[data-stop]').forEach((td) => td.addEventListener('click', (ev) => ev.stopPropagation()));
+    $('guests-tbody').querySelectorAll('td[data-stop-stage]').forEach((td) => td.addEventListener('click', (ev) => { if (ev.target.closest('[data-action=edit-stage]')) ev.stopPropagation(); }));
     $('guests-tbody').querySelectorAll('[data-action=show-history]').forEach((tr) => {
       tr.addEventListener('click', () => openGuestHistoryModal(tr.dataset.id, tr.dataset.name));
     });
@@ -2405,7 +2413,7 @@
     const EDITABLE = ['REGISTRO','BOM','BOLETO_PAGO','BOLETO_ABONADO','BOLETO_NO_PAGO','BOLETO_NO_INTERESADO','BIT','POWER_TALK','PLAN_TRABAJO'];
     const opts = EDITABLE.map((s) => `<option value="${s}" ${s===currentStage?'selected':''}>${stageLabels[s] || s}</option>`).join('');
     openModal('Cambiar etapa', `
-      <div class="field"><label>Invitado</label><input type="text" value="${guestName}" disabled /></div>
+      <div class="field"><label>Invitado</label><input type="text" value="${escHtml(guestName)}" disabled /></div>
       <div class="field"><label>Nueva etapa</label><select id="es-stage">${opts}</select></div>
       <div class="field"><label>Notas (opcional)</label><input type="text" id="es-notes" placeholder="Motivo del cambio" /></div>
       <p class="hint" style="margin:0 0 18px;">Este cambio se registra en el historial como un escaneo manual con la fecha/hora actual.</p>
@@ -2462,7 +2470,7 @@
         </table></div>
       </div>`;
     } catch (e) {
-      $('modal-body').innerHTML = `<div class="modal-body"><div class="error">${e.message}</div></div>`;
+      $('modal-body').innerHTML = `<div class="modal-body"><div class="error">${escHtml(e.message)}</div></div>`;
     }
   }
 
@@ -2478,12 +2486,12 @@
     } catch (err) { return alert(err.message); }
 
     const moduleOpts = cachedModules.map((m) =>
-      `<option value="${m.id}" ${m.id === info.default_module_id ? 'selected' : ''}>M${m.number} — ${m.name}</option>`
+      `<option value="${escHtml(m.id)}" ${m.id === info.default_module_id ? 'selected' : ''}>M${escHtml(m.number)} — ${escHtml(m.name)}</option>`
     ).join('');
 
     openModal('Convertir a Profesional', `
-      <div class="field"><label>Invitado</label><input type="text" value="${guestName}" disabled /></div>
-      <div class="field"><label>ID / código de distribuidor</label><input type="text" id="sign-code" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:2px;" value="${info.suggested_code || ''}" placeholder="Ej. M3DS03" /></div>
+      <div class="field"><label>Invitado</label><input type="text" value="${escHtml(guestName)}" disabled /></div>
+      <div class="field"><label>ID / código de distribuidor</label><input type="text" id="sign-code" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:2px;" value="${escHtml(info.suggested_code || '')}" placeholder="Ej. M3DS03" /></div>
       <div class="field"><label>Módulo al que pertenece</label><select id="sign-module">${moduleOpts || '<option value="">— sin módulos —</option>'}</select></div>
       <div class="field"><label>Mesa productiva (Líder Productivo)</label><select id="sign-pl"></select></div>
       <div class="field"><label>Contraseña inicial (opcional)</label><input type="text" id="sign-password" placeholder="Por defecto: Sh2026!" /></div>
@@ -2498,7 +2506,7 @@
       $('sign-pl').innerHTML = (pls.length ? pls : cachedProductiveLeaders)
         .map((p) => {
           const sel = p.id === info.default_productive_leader_id ? ' selected' : '';
-          return `<option value="${p.id}"${sel}>${mesaOwnerLabel(p)}</option>`;
+          return `<option value="${escHtml(p.id)}"${sel}>${mesaOwnerLabel(p)}</option>`;
         }).join('') || '<option value="">— sin líder productivo —</option>';
     }
     refreshPl();
@@ -2528,7 +2536,7 @@
     const opts = ['none', 'light_green', 'strong_green', 'yellow', 'orange', 'red', 'black']
       .map((c) => `<option value="${c}" ${c === currentColor ? 'selected' : ''}>${COLOR_LABELS[c]}</option>`).join('');
     openModal('Cambiar color del seguimiento', `
-      <div class="field"><label>Invitado</label><input type="text" value="${guestName}" disabled /></div>
+      <div class="field"><label>Invitado</label><input type="text" value="${escHtml(guestName)}" disabled /></div>
       <div class="field"><label>Color actual</label><div>${colorChip(currentColor, true)}</div></div>
       <div class="field"><label>Nuevo color</label><select id="cc-color">${opts}</select></div>
       <div class="field"><label>Motivo (opcional)</label><input type="text" id="cc-notes" placeholder="Ej. Recuperación tras conversación 1:1" /></div>
@@ -2579,7 +2587,7 @@
         if (!sys) return alert('Sistema no encontrado');
         const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         const countryOpts = (r.countries || []).map((c) =>
-          `<option value="${c.code}" ${c.code === sys.country ? 'selected' : ''}>${esc(c.label)} · ${esc(c.currency)}</option>`).join('');
+          `<option value="${escHtml(c.code)}" ${c.code === sys.country ? 'selected' : ''}>${esc(c.label)} · ${esc(c.currency)}</option>`).join('');
         openModal(`País · ${sys.nombre}`, `
           <p class="hint" style="margin-top:0;">Los correos y el QR de este sistema salen con su nombre («${esc(sys.nombre)}»); la plataforma en general se llama ${esc(r.platform_name)}.</p>
           <div class="field"><label>País</label>
@@ -2633,8 +2641,8 @@
     sel.innerHTML = visibleUsers.length
       ? visibleUsers.map((u) => {
           const me_tag = u.id === me.id ? ' (yo)' : '';
-          const mod = u.module_number ? ` · M${u.module_number}` : '';
-          return `<option value="${u.id}">${u.full_name}${me_tag} — ${ROLE_SHORT[u.role] || u.role}${mod}</option>`;
+          const mod = u.module_number ? ` · M${escHtml(u.module_number)}` : '';
+          return `<option value="${escHtml(u.id)}">${escHtml(u.full_name)}${me_tag} — ${ROLE_SHORT[u.role] || u.role}${mod}</option>`;
         }).join('')
       : '<option value="">— sin usuarios visibles —</option>';
 
@@ -2650,16 +2658,16 @@
     $('msg-totals').innerHTML = data.totals.length
       ? data.totals.map((r) => `
           <tr>
-            <td>${r.full_name}${r.user_id === me.id ? ' <span class="muted" style="font-size:11px;">(yo)</span>' : ''}</td>
+            <td>${escHtml(r.full_name)}${r.user_id === me.id ? ' <span class="muted" style="font-size:11px;">(yo)</span>' : ''}</td>
             <td><span class="muted" style="font-size:11px;">${ROLE_SHORT[r.role] || r.role}</span></td>
-            <td>${r.module_number ? `M${r.module_number}` : '—'}</td>
-            <td><strong>${r.total_messages}</strong></td>
+            <td>${r.module_number ? `M${escHtml(r.module_number)}` : '—'}</td>
+            <td><strong>${escHtml(r.total_messages)}</strong></td>
             <td>${r.total_messages_leads || 0}</td>
             <td><strong style="color:var(--teal-400);">${r.total_books || 0}</strong></td>
             <td>${r.total_tiktok_minutes || 0}</td>
             <td>${r.total_tiktok_leads || 0}</td>
             <td><strong style="color:#FF6B95;">${r.total_tiktok_books || 0}</strong></td>
-            <td>${r.days_logged}</td>
+            <td>${escHtml(r.days_logged)}</td>
           </tr>
         `).join('')
       : '<tr><td colspan="10" class="muted">Sin registros aún.</td></tr>';
@@ -2752,7 +2760,7 @@
   const segEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const segLocal = (s) => (s ? s.replace('T', ' ') : '—');
   const segDaysLabel = (arr) => arr.slice().sort((a, b) => SEG_ORDER.indexOf(a) - SEG_ORDER.indexOf(b)).map((d) => SEG_DAYS[d]).join(', ');
-  const segKey = (t) => `${t.audience}:${t.segment || 'upcoming'}`;
+  const segKey = (t) => `${escHtml(t.audience)}:${escHtml(t.segment || 'upcoming')}`;
   const SEG_HINTS = {
     'bom:upcoming': 'Solo llega a los books asignados al B.O.M que elijas (por su fecha) y que aún no han hecho show. Los registrados para otros B.O.M no reciben nada.',
     'bit_ticket:upcoming': 'Books con boleto (Pago o Abonado) para el próximo B.I.T que aún no hacen show. Se usa la fecha de B.I.T asignada al book; si no tiene, entran los boletos conseguidos desde el B.I.T anterior.',
@@ -2776,7 +2784,7 @@
       return `${segLocal(t.send_at_local)}${t.bom_label && tiedToBom ? `<div class="muted" style="font-size:12px;">B.O.M ${segEsc(t.bom_label)}</div>` : ''}`;
     }
     const before = tiedToBom
-      ? (t.days_before ? ` · ${t.days_before} día(s) antes del B.O.M` : ' · el mismo día del B.O.M')
+      ? (t.days_before ? ` · ${escHtml(t.days_before)} día(s) antes del B.O.M` : ' · el mismo día del B.O.M')
       : '';
     const next = t.status === 'scheduled'
       ? `<div class="muted" style="font-size:12px;">Próximo: ${segLocal(t.send_at_local)}${t.bom_label && tiedToBom ? ` (B.O.M ${segEsc(t.bom_label)})` : ''}</div>`
@@ -2785,13 +2793,13 @@
   }
   function segToqueResult(t) {
     if (!t.runs_count) return '—';
-    const parts = [`${t.sent_count} correo(s)${t.recurring ? ` en ${t.runs_count} envío(s)` : ''}`];
-    if (t.opened_count) parts.push(`${t.opened_count} abrieron`);
-    if (t.clicked_count) parts.push(`${t.clicked_count} con clic`);
+    const parts = [`${escHtml(t.sent_count)} correo(s)${t.recurring ? ` en ${escHtml(t.runs_count)} envío(s)` : ''}`];
+    if (t.opened_count) parts.push(`${escHtml(t.opened_count)} abrieron`);
+    if (t.clicked_count) parts.push(`${escHtml(t.clicked_count)} con clic`);
     let html = parts.join(' · ');
-    if (t.failed_count) html += ` · <span style="color:var(--danger-strong);">${t.failed_count} fallido(s)</span>`;
-    if (t.problem_count) html += ` · <span style="color:var(--danger-strong);">${t.problem_count} rebote(s)/queja(s)</span>`;
-    if (t.skipped_count) html += `<div class="muted" style="font-size:12px;" title="Para no saturar a nadie, a quien ya recibió el máximo de correos en ese lapso se le omite en este envío.">${t.skipped_count} omitido(s) por el tope</div>`;
+    if (t.failed_count) html += ` · <span style="color:var(--danger-strong);">${escHtml(t.failed_count)} fallido(s)</span>`;
+    if (t.problem_count) html += ` · <span style="color:var(--danger-strong);">${escHtml(t.problem_count)} rebote(s)/queja(s)</span>`;
+    if (t.skipped_count) html += `<div class="muted" style="font-size:12px;" title="Para no saturar a nadie, a quien ya recibió el máximo de correos en ese lapso se le omite en este envío.">${escHtml(t.skipped_count)} omitido(s) por el tope</div>`;
     return html;
   }
 
@@ -2801,7 +2809,7 @@
       cachedToques = toques;
       $('toques-tbody').innerHTML = toques.length ? toques.map((t) => {
         const [cls, label] = segToqueStatus(t);
-        const btn = (a, text) => `<button class="ghost-btn" data-toque-action="${a}" data-id="${t.id}">${text}</button>`;
+        const btn = (a, text) => `<button class="ghost-btn" data-toque-action="${a}" data-id="${escHtml(t.id)}">${text}</button>`;
         const actions = [
           t.status === 'scheduled' ? btn('edit', 'Editar') : '',
           t.status === 'scheduled' ? btn('cancel', t.recurring ? 'Detener' : 'Cancelar') : '',
@@ -2874,12 +2882,12 @@
     try {
       const { presets, stats, min_sample, segments } = await api('/api/seguimiento/analytics');
       const find = (aud, seg, variant, source) => stats.find((s) => s.audience === aud && s.segment === seg && s.variant === variant && s.source === source);
-      const pct = (s) => (s && s.rate != null ? `${s.rate}%` : '—');
+      const pct = (s) => (s && s.rate != null ? `${escHtml(s.rate)}%` : '—');
       const rate = (n, r) => (n ? `${n} <span class="muted">(${r}%)</span>` : '0');
       const note = (s) => {
         if (!s || !s.closed) return '<span class="muted">Sin resultados cerrados</span>';
         if (s.best) return '<span class="tag green">Mejor versión</span>';
-        if (!s.reliable) return `<span class="tag gray" title="Se necesitan al menos ${min_sample} envíos cerrados para comparar">Muestra insuficiente (${s.closed}/${min_sample})</span>`;
+        if (!s.reliable) return `<span class="tag gray" title="Se necesitan al menos ${min_sample} envíos cerrados para comparar">Muestra insuficiente (${escHtml(s.closed)}/${min_sample})</span>`;
         return '';
       };
       const reach = (s) => (s ? `<td>${rate(s.opened, s.open_rate)}</td><td>${rate(s.clicked, s.click_rate)}</td>` : '<td></td><td></td>');
@@ -2899,14 +2907,14 @@
             <td><strong>${pct(ab)}</strong></td>
             ${reach(ab)}
             <td>${note(ab)} ${state}</td>
-            <td><button class="ghost-btn" data-preset-toggle="${p.id}" data-active="${p.active ? 1 : 0}">${p.active ? 'Desactivar' : 'Activar'}</button></td>
+            <td><button class="ghost-btn" data-preset-toggle="${escHtml(p.id)}" data-active="${p.active ? 1 : 0}">${p.active ? 'Desactivar' : 'Activar'}</button></td>
           </tr>`);
           if (manual) {
             rows.push(`<tr>
               <td>${segEsc(label)}</td>
               <td><strong>${segEsc(p.variant)}</strong> · ${segEsc(p.label)}</td>
               <td>Elegida por el líder <span class="muted">(no cuenta en el A/B)</span></td>
-              <td>${manual.sent}</td><td>${manual.closed}</td><td>${manual.shows}</td><td>${pct(manual)}</td>${reach(manual)}<td></td><td></td>
+              <td>${escHtml(manual.sent)}</td><td>${escHtml(manual.closed)}</td><td>${escHtml(manual.shows)}</td><td>${pct(manual)}</td>${reach(manual)}<td></td><td></td>
             </tr>`);
           }
         });
@@ -2914,7 +2922,7 @@
         if (own) {
           rows.push(`<tr>
             <td>${segEsc(label)}</td><td><strong>Texto propio</strong></td><td>Escrito por el líder</td>
-            <td>${own.sent}</td><td>${own.closed}</td><td>${own.shows}</td><td>${pct(own)}</td>${reach(own)}<td></td><td></td>
+            <td>${escHtml(own.sent)}</td><td>${escHtml(own.closed)}</td><td>${escHtml(own.shows)}</td><td>${pct(own)}</td>${reach(own)}<td></td><td></td>
           </tr>`);
         }
       });
@@ -2944,8 +2952,8 @@
       if (b.dataset.toqueAction === 'view') return openToqueDetail(id);
       if (b.dataset.toqueAction === 'cancel') {
         const msg = t.recurring
-          ? `¿Detener el toque repetitivo "${t.name}"? No se enviarán más correos.`
-          : `¿Cancelar el toque "${t.name}"? No se enviará ningún correo.`;
+          ? `¿Detener el toque repetitivo "${escHtml(t.name)}"? No se enviarán más correos.`
+          : `¿Cancelar el toque "${escHtml(t.name)}"? No se enviará ningún correo.`;
         if (!confirm(msg)) return;
         await api(`/api/seguimiento/${id}/cancel`, { method: 'POST' });
       }
@@ -3002,7 +3010,7 @@
     const segOption = (s) => {
       if (s.key === 'bom:upcoming') return `<option value="${s.key}">${segEsc(s.label)}</option>`;
       if (!s.event) return `<option value="${s.key}" disabled>${segEsc(s.label)} · (no hay evento activo en Eventos)</option>`;
-      const n = s.count != null ? ` · ${s.count} book(s) hoy` : '';
+      const n = s.count != null ? ` · ${escHtml(s.count)} book(s) hoy` : '';
       return `<option value="${s.key}">${segEsc(s.label)}${n}</option>`;
     };
     const segOpts = `
@@ -3013,7 +3021,7 @@
       : '<option value="">— no hay B.O.M con books pendientes —</option>';
     const caps = meta.caps || { reminder: { hours: 48, max: 3 }, retarget: { hours: 24, max: 2 } };
     // Hora según el país del sistema de quien crea el toque (un toque ya creado conserva su hora).
-    const tzLabel = meta.brand ? `hora de ${meta.brand.country_label}` : 'hora Colombia';
+    const tzLabel = meta.brand ? `hora de ${escHtml(meta.brand.country_label)}` : 'hora Colombia';
 
     openModal(t ? 'Editar toque' : 'Nuevo toque', `
       <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${segOpts}</select>
@@ -3120,8 +3128,8 @@
           ? 'Cada vez que llegue la hora se enviará a quienes cumplan el grupo en ese momento. Quien ya avanzó (o se recuperó) deja de recibirlo.'
           : 'Cada vez que llegue la hora, se enviará a los books de esa etapa que llegaron desde el evento anterior y siguen sin avanzar. Quien ya avanzó deja de recibirlo.';
       $('tq-cap-hint').textContent = retarget
-        ? `Para no saturar: cada persona recibe como máximo ${caps.retarget.max} correos de retargeting cada ${caps.retarget.hours} h, sumando todos tus toques. Si ya llegó al máximo, se le omite en ese envío.`
-        : `Para no saturar: cada persona recibe como máximo ${caps.reminder.max} recordatorios cada ${caps.reminder.hours} h, sumando todos los toques. Si ya llegó al máximo, se le omite en ese envío.`;
+        ? `Para no saturar: cada persona recibe como máximo ${escHtml(caps.retarget.max)} correos de retargeting cada ${escHtml(caps.retarget.hours)} h, sumando todos tus toques. Si ya llegó al máximo, se le omite en ese envío.`
+        : `Para no saturar: cada persona recibe como máximo ${escHtml(caps.reminder.max)} recordatorios cada ${escHtml(caps.reminder.hours)} h, sumando todos los toques. Si ya llegó al máximo, se le omite en ese envío.`;
       // En B.O.M (recordatorio) los días se limitan a los del B.O.M activo en Eventos; sugerimos todos ellos.
       const evDays = tiedToBom ? (meta.event_days.bom || []) : [];
       $$('#tq-days .day-chip').forEach((b) => {
@@ -3138,7 +3146,7 @@
       lastDefaultHora = (def && def.time) || '';
       $('tq-evdate').textContent = tiedToBom
         ? 'La fecha del B.O.M sale del B.O.M que elijas arriba.'
-        : (def ? `Fecha del próximo evento (según Eventos): ${def.date_label}.` : 'No hay un evento activo en Eventos para esta etapa; los correos que usan la fecha no se podrán guardar.');
+        : (def ? `Fecha del próximo evento (según Eventos): ${escHtml(def.date_label)}.` : 'No hay un evento activo en Eventos para esta etapa; los correos que usan la fecha no se podrán guardar.');
 
       // Contenido: A/B solo si hay 2+ versiones activas; "preset" lista las versiones del grupo.
       const abOk = abOf(key).length >= 2;
@@ -3251,7 +3259,7 @@
           }),
         });
         if (!r.total) { box.textContent = 'Hoy no hay ningún book en este grupo dentro de tu alcance. Si el toque es repetitivo, se revisa de nuevo cada vez que llegue la hora.'; return; }
-        const lines = r.recipients.map((x) => `• ${x.name}${x.detail ? ` — ${x.detail}` : ''}`);
+        const lines = r.recipients.map((x) => `• ${escHtml(x.name)}${x.detail ? ` — ${escHtml(x.detail)}` : ''}`);
         box.textContent = `${r.total} book(s) recibirían el correo hoy${r.total > r.recipients.length ? ` (se muestran ${r.recipients.length})` : ''}. La lista final se calcula al momento del envío.\n\n${lines.join('\n')}`;
       } catch (err) { box.textContent = err.message; }
     });
@@ -3290,17 +3298,17 @@ async function loadEvents() {
     $('events-tbody').innerHTML = data.events.map((ev) => {
       const recurrence = ev.recurrence_type === 'weekly' && ev.recurrence_days
         ? `<span class="tag gold">↻ ${ev.recurrence_days_label || ev.recurrence_days}</span>`
-        : `<span class="tag gray">Una vez · ${ev.date}</span>`;
+        : `<span class="tag gray">Una vez · ${escHtml(ev.date)}</span>`;
       return `
         <tr class="${ev.active ? '' : 'row-inactive'}">
-          <td><strong>${ev.name}</strong></td>
+          <td><strong>${escHtml(ev.name)}</strong></td>
           <td><span class="tag ${ev.active ? 'gold' : 'gray'}">${stageLabels[ev.stage_target] || ev.stage_target}</span></td>
           <td>${recurrence}</td>
           <td><span class="tag ${ev.active ? 'green' : 'gray'}">${ev.active ? 'Activo' : 'Inactivo'}</span></td>
           <td>
-            <button class="ghost-btn" data-action="edit-event" data-id="${ev.id}">Editar</button>
-            <button class="ghost-btn" style="margin-left:6px;" data-action="toggle-event" data-id="${ev.id}" data-active="${ev.active}">${ev.active ? 'Desactivar' : 'Reactivar'}</button>
-            ${ev.active || me.role !== 'system_leader' ? '' : `<button class="ghost-btn" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);" data-action="delete-event" data-id="${ev.id}" data-name="${ev.name.replace(/"/g, '&quot;')}">Eliminar</button>`}
+            <button class="ghost-btn" data-action="edit-event" data-id="${escHtml(ev.id)}">Editar</button>
+            <button class="ghost-btn" style="margin-left:6px;" data-action="toggle-event" data-id="${escHtml(ev.id)}" data-active="${escHtml(ev.active)}">${ev.active ? 'Desactivar' : 'Reactivar'}</button>
+            ${ev.active || me.role !== 'system_leader' ? '' : `<button class="ghost-btn" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);" data-action="delete-event" data-id="${ev.id}" data-name="${escHtml(ev.name)}">Eliminar</button>`}
           </td>
         </tr>
       `;
@@ -3347,7 +3355,7 @@ async function loadEvents() {
     const recDays = ev && ev.recurrence_days ? ev.recurrence_days.split(',') : [];
     const dayCheckboxes = DAYS_OPTIONS.map((d) =>
       `<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ivory-soft);text-transform:none;letter-spacing:normal;margin:4px 0;">
-        <input type="checkbox" name="rec-day" value="${d.val}" ${recDays.includes(d.val) ? 'checked' : ''} style="width:auto;margin:0;" /> ${d.label}
+        <input type="checkbox" name="rec-day" value="${escHtml(d.val)}" ${recDays.includes(d.val) ? 'checked' : ''} style="width:auto;margin:0;" /> ${escHtml(d.label)}
       </label>`).join('');
 
     openModal(isEdit ? 'Editar evento' : 'Nuevo evento', `
@@ -3437,7 +3445,7 @@ async function loadEvents() {
     const since = a.since
       ? `<span class="alert-since">desde ${String(a.since).slice(0, 16)}</span>`
       : '';
-    return `<div class="alert-item">${a.message}${since}</div>`;
+    return `<div class="alert-item">${escHtml(a.message)}${since}</div>`;
   }
 
   async function refreshAlertBadge() {
@@ -3486,7 +3494,7 @@ async function loadEvents() {
           const today = isToday(ev);
           const recurLabel = ev.recurrence_days_label || (ev.recurrence_type === 'one_time' ? ev.date : '');
           const flag = today ? ' · 🟢 HOY' : '';
-          return `<option value="${ev.id}" data-stage="${ev.stage_target}" data-recur="${recurLabel}" data-today="${today ? '1' : '0'}">${ev.name} — ${recurLabel}${flag}</option>`;
+          return `<option value="${escHtml(ev.id)}" data-stage="${escHtml(ev.stage_target)}" data-recur="${recurLabel}" data-today="${today ? '1' : '0'}">${escHtml(ev.name)} — ${recurLabel}${flag}</option>`;
         }).join('');
         // Selecciona el primero de hoy si lo hay
         const firstToday = events.find(isToday);
@@ -3605,8 +3613,8 @@ async function loadEvents() {
     scPending = null;
     $('sc-preview').hidden = false;
     $('sc-preview').innerHTML = `<div class="scanner-preview error">
-      <div class="scanner-preview-title">${title}</div>
-      <div class="muted" style="font-size:13px;">${msg}</div>
+      <div class="scanner-preview-title">${escHtml(title)}</div>
+      <div class="muted" style="font-size:13px;">${escHtml(msg)}</div>
     </div>`;
   }
 
@@ -3628,15 +3636,15 @@ async function loadEvents() {
       </div>` : '';
     $('sc-preview').innerHTML = `
       <div class="scanner-preview">
-        <div class="scanner-preview-title">${g.full_name}${sourceTag}</div>
+        <div class="scanner-preview-title">${escHtml(g.full_name)}${sourceTag}</div>
         <div class="scanner-preview-meta">
           <span><strong>Etapa actual:</strong> ${stageLabel}</span>
           <span><strong>Color:</strong> ${colorChip(g.color, g.color_manual)}</span>
-          <span><strong>Contactado por:</strong> ${g.distributor_name} (${g.distributor_code})</span>
-          ${g.module_number ? `<span><strong>Módulo:</strong> M${g.module_number}</span>` : ''}
-          ${g.bit_date ? `<span><strong>B.I.T:</strong> ${g.bit_date}</span>` : ''}
+          <span><strong>Contactado por:</strong> ${escHtml(g.distributor_name)} (${escHtml(g.distributor_code)})</span>
+          ${g.module_number ? `<span><strong>Módulo:</strong> M${escHtml(g.module_number)}</span>` : ''}
+          ${g.bit_date ? `<span><strong>B.I.T:</strong> ${escHtml(g.bit_date)}</span>` : ''}
         </div>
-        ${scPending.warning ? `<div class="hint" style="margin:12px 0;">⚠ ${scPending.warning}</div>` : ''}
+        ${scPending.warning ? `<div class="hint" style="margin:12px 0;">⚠ ${escHtml(scPending.warning)}</div>` : ''}
         ${amountField}
         <div class="scanner-preview-actions">
           <button class="primary" id="sc-confirm">✓ Confirmar asistencia</button>
@@ -3709,16 +3717,16 @@ async function loadEvents() {
     }
     el.innerHTML = scRecent.map((r) => {
       const transition = r.advanced
-        ? `<strong>${r.name}:</strong> ${r.from_stage} → <strong style="color:var(--gold-400);">${r.to_stage}</strong>`
+        ? `<strong>${escHtml(r.name)}:</strong> ${escHtml(r.from_stage)} → <strong style="color:var(--gold-400);">${escHtml(r.to_stage)}</strong>`
         : r.wg
-          ? `<strong>${r.name}</strong> · WG registrado`
-          : `<strong>${r.name}</strong>`;
+          ? `<strong>${escHtml(r.name)}</strong> · WG registrado`
+          : `<strong>${escHtml(r.name)}</strong>`;
       return `
       <div class="scanner-recent-row">
-        <span class="scanner-recent-time">${r.time}</span>
+        <span class="scanner-recent-time">${escHtml(r.time)}</span>
         <div>
           <div>${transition}</div>
-          <div class="muted" style="font-size:11px;">${r.event_name}</div>
+          <div class="muted" style="font-size:11px;">${escHtml(r.event_name)}</div>
         </div>
       </div>
     `;
@@ -3792,7 +3800,7 @@ async function loadEvents() {
     try {
       const { modules } = await api('/api/users/module-gate/options');
       modSel.innerHTML = '<option value="">Selecciona...</option>' +
-        modules.map((m) => `<option value="${m.id}">M${m.number} — ${m.name}</option>`).join('');
+        modules.map((m) => `<option value="${escHtml(m.id)}">M${escHtml(m.number)} — ${escHtml(m.name)}</option>`).join('');
     } catch (err) {
       errEl.textContent = err.message; errEl.hidden = false;
     }
@@ -3806,7 +3814,7 @@ async function loadEvents() {
         const { productive_leaders } = await api(`/api/users/module-gate/leaders?module_id=${modSel.value}`);
         plSel.innerHTML =
           '<option value="">Selecciona...</option>' +
-          productive_leaders.map((p) => `<option value="${p.id}">${p.full_name}</option>`).join('') +
+          productive_leaders.map((p) => `<option value="${escHtml(p.id)}">${escHtml(p.full_name)}</option>`).join('') +
           '<option value="__self__">Yo soy líder productivo</option>' +
           '<option value="__pending__">Mi líder productivo aún no está en el sistema</option>';
         plBlock.hidden = false;
@@ -3873,7 +3881,7 @@ async function loadEvents() {
       $('me-name').textContent = me.full_name;
       $('me-role').textContent = me.role_label;
       $('me-scope').textContent = me.module_number
-        ? `Módulo ${me.module_number}${me.bhip_rank ? ' · ' + me.bhip_rank : ''}`
+        ? `Módulo ${escHtml(me.module_number)}${me.bhip_rank ? ' · ' + me.bhip_rank : ''}`
         : (me.role === 'system_leader' ? `Vista global${me.bhip_rank ? ' · ' + me.bhip_rank : ''}` : me.bhip_rank || '');
       $('user-code').textContent = me.distributor_code;
 

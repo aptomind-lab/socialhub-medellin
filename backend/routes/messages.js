@@ -23,6 +23,12 @@ router.post('/', requireAuth, (req, res) => {
   let { user_id, date, count, books_count, messages, books, tiktok_minutes, tiktok_leads, messages_leads, tiktok_books } = req.body || {};
   if (!user_id) user_id = req.user.id;
   if (!date) date = localDate();
+  // Solo se registra actividad de hoy o de los últimos 14 días (fechas inventadas del pasado o del futuro permitían inflar puntos y rachas).
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+    return res.status(400).json({ error: 'Fecha no válida' });
+  }
+  { const today = localDate(); const oldest = new Date(`${today}T00:00:00Z`); oldest.setUTCDate(oldest.getUTCDate() - 14);
+    if (date > today || date < oldest.toISOString().slice(0, 10)) return res.status(400).json({ error: 'Solo puedes registrar actividad de hoy o de los últimos 14 días' }); }
 
   const target = db.prepare('SELECT * FROM users WHERE id = ?').get(user_id);
   if (!target) return res.status(404).json({ error: 'Usuario no encontrado' });

@@ -146,22 +146,28 @@ router.delete('/:id', requireAuth, requireRole('lider_supremo', 'system_leader')
 const BIT_ASSIGNABLE_BOLETO_STAGES = ['BOLETO_PAGO', 'BOLETO_ABONADO', 'BOLETO_NO_PAGO'];
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-router.post('/scan', requireAuth, (req, res) => {
+router.post('/scan', requireAuth, requireRole('lider_supremo', 'system_leader', 'module_leader', 'productive_leader'), (req, res) => {
   const { event_id, qr_token, amount, bit_assigned_date } = req.body || {};
   if (!event_id || !qr_token) return res.status(400).json({ error: 'event_id y qr_token requeridos' });
 
   const event = db.prepare('SELECT * FROM events WHERE id = ?').get(event_id);
   if (!event) return res.status(404).json({ error: 'Evento no encontrado' });
+  // Solo se escanea con eventos propios del sistema (o generales): nadie avanza invitados usando eventos de otro sistema.
+  if (req.user.role !== 'lider_supremo' && event.system_id != null && event.system_id !== req.user.system_id) {
+    return res.status(403).json({ error: 'Ese evento es de otro sistema' });
+  }
 
   const cleanedToken = String(qr_token).trim().split('/').pop();
   const guest = db.prepare(`
-    SELECT g.*, u.full_name AS distributor_name, m.number AS module_number
+    SELECT g.*, u.full_name AS distributor_name, u.system_id AS owner_system_id, m.number AS module_number
     FROM guests g
     JOIN users u ON u.id = g.distributor_id
     LEFT JOIN modules m ON m.id = u.module_id
     WHERE g.qr_token = ?
   `).get(cleanedToken);
-  if (!guest) return res.status(404).json({ error: 'QR inválido o no encontrado' });
+  if (!guest || (req.user.role !== 'lider_supremo' && guest.owner_system_id !== req.user.system_id)) {
+    return res.status(404).json({ error: 'QR inválido o no encontrado' });
+  }
 
   const isWG = event.stage_target === 'WORKING_GROUP';
   // Plan de Trabajo (martes) registra Plan Trabajo Y el primer WG del martes con un solo scan.

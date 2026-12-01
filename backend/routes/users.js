@@ -5,7 +5,8 @@ const { customAlphabet } = require('nanoid');
 const db = require('../db');
 const { requireAuth, requireRole, scopeUsersClause } = require('../middleware/auth');
 const { refreshUserBlock, refreshAllUserBlocks } = require('../utils/blocking');
-const { ROLE_LABELS, ROLES } = require('../utils/stages');
+const { ROLE_LABELS, ROLES, MESA_OWNER_ROLES } = require('../utils/stages');
+const security = require('../utils/security');
 const { BHIP_RANKS, isValidRank } = require('../utils/bhip');
 const { generateInitialPassword } = require('../utils/password');
 const { sendWelcomeEmail, sendAdminResetEmail } = require('../utils/email');
@@ -21,6 +22,19 @@ const generateCode = customAlphabet('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 6);
 // saliendo únicamente de u.role — el más alto).
 function hasRoleSql(alias) {
   return `(${alias}.role = ? OR ${alias}.id IN (SELECT user_id FROM user_roles WHERE role = ?))`;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+// ¿El módulo existe y pertenece a ese sistema? (evita meter a alguien en un módulo de otro sistema)
+function moduleFits(moduleId, systemId) {
+  const m = db.prepare('SELECT system_id FROM modules WHERE id = ?').get(moduleId);
+  return !!m && (systemId == null || m.system_id === systemId);
+}
+// ¿Es un dueño de mesa válido del mismo sistema?
+function mesaFits(plId, systemId) {
+  const p = db.prepare('SELECT role, system_id FROM users WHERE id = ?').get(plId);
+  return !!p && MESA_OWNER_ROLES.includes(p.role) && (systemId == null || p.system_id === systemId || p.role === 'lider_supremo');
 }
 
 function syncPrimaryRole(userId, role, actorId) {
@@ -153,6 +167,12 @@ router.post('/', requireAuth, async (req, res) => {
   if (!distributor_code || !email || !role || !bhip_rank) {
     return res.status(400).json({ error: 'ID, correo, rol y rango son obligatorios' });
   }
+  if (typeof distributor_code !== 'string' || typeof email !== 'string' || !EMAIL_RE.test(email.trim()) || email.length > 120) {
+    return res.status(400).json({ error: 'Revisa el ID y el correo' });
+  }
+  if (!/^[A-Za-z0-9._-]{1,20}$/.test(distributor_code.trim())) {
+    return res.status(400).json({ error: 'El ID solo puede tener letras, números, punto, guion y guion bajo (máx. 20)' });
+  }
   if (!isValidRank(bhip_rank)) {
     return res.status(400).json({ error: 'Rango BHIP inválido', valid: BHIP_RANKS });
   }
@@ -221,6 +241,14 @@ router.post('/', requireAuth, async (req, res) => {
   if (role !== 'distributor') finalPLId = null;
   else if (req.user.role === 'productive_leader') finalPLId = req.user.id;
 
+  // El módulo y la mesa deben ser del mismo sistema del nuevo usuario: nadie puede meter personas en otros sistemas.
+  if (finalModuleId && !moduleFits(finalModuleId, finalSystemId)) {
+    return res.status(400).json({ error: 'Ese módulo no pertenece al sistema del usuario' });
+  }
+  if (finalPLId && !mesaFits(finalPLId, finalSystemId)) {
+    return res.status(400).json({ error: 'Esa mesa no es válida para el sistema del usuario' });
+  }
+
   // Validar unicidad de código y correo
   const code = String(distributor_code).toUpperCase().trim();
   if (db.prepare('SELECT 1 FROM users WHERE distributor_code = ?').get(code)) {
@@ -233,7 +261,7 @@ router.post('/', requireAuth, async (req, res) => {
 
   // Generar pwd inicial y crear usuario con full_name placeholder
   const tempPwd = generateInitialPassword(10);
-  const hash = bcrypt.hashSync(tempPwd, 10);
+  const hash = security.hashPassword(tempPwd);
   const placeholderName = `Pendiente (${code})`;
 
   let newId;
@@ -259,7 +287,7 @@ router.post('/', requireAuth, async (req, res) => {
   const loginExpires = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
   db.prepare(`
     INSERT INTO login_tokens (user_id, token, expires_at) VALUES (?, ?, ?)
-  `).run(newId, loginToken, loginExpires);
+  `).run(newId, security.hashToken(loginToken), loginExpires); // en la base solo queda el hash
   const baseUrl = process.env.PUBLIC_BASE_URL || 'http://localhost:4000';
   const loginUrl = `${baseUrl}/dashboard/index.html#login=${loginToken}`;
 
@@ -318,10 +346,27 @@ router.patch('/:id', requireAuth, (req, res) => {
   if (!canActOn(req.user, target)) return res.status(403).json({ error: 'No tienes acceso a este usuario' });
 
   const { full_name, email, phone, module_id, productive_leader_id, active, password, bhip_rank, system_id, role, distributor_code } = req.body || {};
+  // Nadie puede subirse a sí mismo los permisos: el rango, el estado de pago, la mesa, el rol, el módulo, el correo y la contraseña de
+  // quien no es Líder Supremo los cambia otra persona de la jerarquía (la contraseña propia se cambia desde Mi perfil).
+  const isSelf = target.id === req.user.id;
+  if (isSelf && req.user.role !== 'lider_supremo') {
+    const forbidden = ['active', 'bhip_rank', 'productive_leader_id', 'role', 'module_id', 'system_id', 'distributor_code', 'password', 'email'].filter((k) => (req.body || {})[k] !== undefined);
+    if (forbidden.length) return res.status(403).json({ error: 'No puedes cambiar eso en tu propio usuario. Pídeselo a tu líder.' });
+  }
+  // Un Líder de Sistema no modifica a otros Líderes de Sistema (pares): así nadie le quita el acceso a otro.
+  if (!isSelf && req.user.role === 'system_leader' && target.role === 'system_leader') {
+    return res.status(403).json({ error: 'No puedes modificar a otro Líder de Sistema' });
+  }
+  const typeOk = [full_name, email, phone, distributor_code, password].every((v) => v === undefined || v === null || typeof v === 'string');
+  if (!typeOk) return res.status(400).json({ error: 'Datos no válidos' });
   const fields = [], values = [];
-  if (full_name !== undefined) { fields.push('full_name = ?'); values.push(full_name); }
-  if (email !== undefined)     { fields.push('email = ?');     values.push(email ? email.toLowerCase().trim() : null); }
-  if (phone !== undefined)     { fields.push('phone = ?');     values.push(phone); }
+  if (full_name !== undefined) { fields.push('full_name = ?'); values.push(clean(full_name, 120)); }
+  if (email !== undefined)     {
+    const e = email ? String(email).toLowerCase().trim() : null;
+    if (e && (!EMAIL_RE.test(e) || e.length > 120)) return res.status(400).json({ error: 'Ese correo no parece válido' });
+    fields.push('email = ?'); values.push(e);
+  }
+  if (phone !== undefined)     { fields.push('phone = ?');     values.push(clean(phone, 30)); }
   // ID/código de distribuidor: editable por Líder de Módulo hacia arriba.
   if (distributor_code !== undefined) {
     if (!['lider_supremo', 'system_leader', 'module_leader'].includes(req.user.role)) {
@@ -329,6 +374,7 @@ router.patch('/:id', requireAuth, (req, res) => {
     }
     const code = String(distributor_code).toUpperCase().trim();
     if (!code) return res.status(400).json({ error: 'El ID de distribuidor no puede estar vacío' });
+    if (!/^[A-Za-z0-9._-]{1,20}$/.test(code)) return res.status(400).json({ error: 'El ID solo puede tener letras, números, punto, guion y guion bajo (máx. 20)' });
     const clash = db.prepare('SELECT id FROM users WHERE distributor_code = ? AND id != ?').get(code, req.params.id);
     if (clash) return res.status(409).json({ error: 'El ID de distribuidor ya está en uso' });
     fields.push('distributor_code = ?'); values.push(code);
@@ -363,23 +409,39 @@ router.patch('/:id', requireAuth, (req, res) => {
     if (needsModule && !module_id) {
       return res.status(400).json({ error: 'Este rol requiere módulo — no se puede dejar sin asignar' });
     }
+    // El módulo debe ser del sistema del usuario (o del sistema nuevo si se le cambia a la vez).
+    const sysAfter = (system_id !== undefined && req.user.role === 'lider_supremo') ? (system_id || null) : target.system_id;
+    if (module_id && !moduleFits(parseInt(module_id, 10), sysAfter)) return res.status(400).json({ error: 'Ese módulo no pertenece al sistema del usuario' });
     fields.push('module_id = ?'); values.push(module_id || null);
   }
   if (productive_leader_id !== undefined) {
+    if (productive_leader_id) {
+      const sysAfter = (system_id !== undefined && req.user.role === 'lider_supremo') ? (system_id || null) : target.system_id;
+      if (!mesaFits(parseInt(productive_leader_id, 10), sysAfter)) return res.status(400).json({ error: 'Esa mesa no es válida para el sistema del usuario' });
+    }
     fields.push('productive_leader_id = ?'); values.push(productive_leader_id || null);
     // Asignar un líder productivo real resuelve el pendiente — limpia el
     // nombre a mano que se había guardado desde el modal de "aún no está".
     if (productive_leader_id) { fields.push('pending_productive_leader_name = ?'); values.push(null); }
   }
-  if (active !== undefined)    { fields.push('active = ?');    values.push(active ? 1 : 0); }
+  if (active !== undefined) {
+    // Activar/desactivar refleja el pago de la membresía: solo el Líder Supremo y el Líder de Sistema (igual que «toggle-active»).
+    if (!['lider_supremo', 'system_leader'].includes(req.user.role)) return res.status(403).json({ error: 'Solo el Líder Supremo o el Líder de Sistema pueden activar o desactivar usuarios' });
+    fields.push('active = ?'); values.push(active ? 1 : 0);
+  }
   if (bhip_rank !== undefined) {
     if (!isValidRank(bhip_rank)) return res.status(400).json({ error: 'Rango BHIP inválido' });
     fields.push('bhip_rank = ?'); values.push(bhip_rank);
   }
-  if (password) { fields.push('password_hash = ?'); values.push(bcrypt.hashSync(password, 10)); }
+  if (password) {
+    const problem = security.passwordProblem(password, { code: target.distributor_code });
+    if (problem) return res.status(400).json({ error: problem });
+    fields.push('password_hash = ?'); values.push(security.hashPassword(password));
+  }
   if (!fields.length) return res.status(400).json({ error: 'Sin campos' });
   values.push(req.params.id);
   db.prepare(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  if (password) security.bumpTokenVersion(target.id); // las sesiones abiertas con la contraseña anterior se cierran
   // El rol principal siempre queda reflejado también en user_roles (roles
   // múltiples) — no reemplaza ni borra los roles adicionales que ya tenía.
   if (role !== undefined) syncPrimaryRole(req.params.id, role, req.user.id);
@@ -508,6 +570,9 @@ router.patch('/:id/toggle-active', requireAuth, (req, res) => {
   if (req.user.role === 'system_leader' && target.system_id !== req.user.system_id) {
     return res.status(403).json({ error: 'Solo puedes gestionar usuarios de tu sistema' });
   }
+  if (req.user.role === 'system_leader' && target.role === 'system_leader') {
+    return res.status(403).json({ error: 'No puedes desactivar a otro Líder de Sistema' });
+  }
   const next = target.active ? 0 : 1;
   db.prepare('UPDATE users SET active = ? WHERE id = ?').run(next, target.id);
   try { sysadmin.onActiveChanged(target.id, { manual: true }); } catch (e) { console.error('[sysadmin]', e.message); } // activo = pagó su membresía
@@ -518,6 +583,12 @@ router.post('/:id/regenerate-code', requireAuth, (req, res) => {
   const target = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
   if (!target) return res.status(404).json({ error: 'Usuario no encontrado' });
   if (!canActOn(req.user, target)) return res.status(403).json({ error: 'No tienes acceso a este usuario' });
+  // Cambiar el ID cambia con qué se entra y cómo te identifica tu equipo: solo lo hacen los líderes y no sobre sí mismos.
+  if (!['lider_supremo', 'system_leader', 'module_leader'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'No tienes permiso para cambiar el ID' });
+  }
+  if (target.id === req.user.id && req.user.role !== 'lider_supremo') return res.status(403).json({ error: 'No puedes cambiar tu propio ID' });
+  if (req.user.role === 'system_leader' && target.role === 'system_leader' && target.id !== req.user.id) return res.status(403).json({ error: 'No puedes modificar a otro Líder de Sistema' });
   let code;
   for (let i = 0; i < 5; i++) {
     code = generateCode();
@@ -536,13 +607,17 @@ router.post('/:id/reset-password', requireAuth, async (req, res) => {
   if (req.user.role === 'module_leader' && target.role === 'system_leader') {
     return res.status(403).json({ error: 'No puedes restablecer la contraseña de un Líder de Sistema' });
   }
+  // Para la contraseña propia está «Cambiar contraseña» en Mi perfil; y un Líder de Sistema no restablece a otro (par).
+  if (target.id === req.user.id) return res.status(400).json({ error: 'Cambia tu contraseña desde Mi perfil' });
+  if (req.user.role === 'system_leader' && target.role === 'system_leader') return res.status(403).json({ error: 'No puedes restablecer la contraseña de otro Líder de Sistema' });
   if (!target.email) return res.status(400).json({ error: 'El usuario no tiene correo registrado' });
 
   const tempPwd = generateInitialPassword(10);
-  const hash = bcrypt.hashSync(tempPwd, 10);
+  const hash = security.hashPassword(tempPwd);
   db.prepare(`
     UPDATE users SET password_hash = ?, password_must_change = 1 WHERE id = ?
   `).run(hash, target.id);
+  security.bumpTokenVersion(target.id); // cierra las sesiones abiertas del usuario
 
   let emailResult = { skipped: true };
   try {
@@ -565,6 +640,14 @@ router.delete('/:id', requireAuth, (req, res) => {
   if (!target) return res.status(404).json({ error: 'Usuario no encontrado' });
   if (!canActOn(req.user, target)) return res.status(403).json({ error: 'No tienes acceso a este usuario' });
   if (target.id === req.user.id) return res.status(400).json({ error: 'No puedes eliminarte a ti mismo' });
+  // Eliminar un usuario borra todo lo suyo: solo lo hacen los líderes de más arriba (no Líderes Productivos ni Profesionales),
+  // y un Líder de Sistema no elimina a otro Líder de Sistema.
+  if (!['lider_supremo', 'system_leader', 'module_leader'].includes(req.user.role)) {
+    return res.status(403).json({ error: 'No tienes permiso para eliminar usuarios' });
+  }
+  if (req.user.role === 'system_leader' && target.role === 'system_leader') {
+    return res.status(403).json({ error: 'No puedes eliminar a otro Líder de Sistema' });
+  }
   db.prepare('DELETE FROM users WHERE id = ?').run(req.params.id);
   res.json({ ok: true });
 });
