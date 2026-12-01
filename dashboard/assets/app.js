@@ -856,32 +856,56 @@
   }
 
   // ============ COMPARACIÓN ============
+  // Cada periodo contra el mismo tramo del anterior; "Yo" o "Mi equipo" según quién la mira.
+  let cmpScope = null;
   async function loadComparison() {
     const f = getFilters();
-    const data = await api('/api/stats/comparison' + qs({ module_id: f.module_id }));
-    $('cmp-weekly').innerHTML = renderComparison(data.weekly, 'semana');
-    $('cmp-monthly').innerHTML = renderComparison(data.monthly, 'mes');
+    const data = await api('/api/stats/comparison' + qs({ module_id: f.module_id, scope: cmpScope || undefined }));
+    cmpScope = data.scope;
+    const pick = $('cmp-scope');
+    pick.hidden = !data.has_team;
+    pick.innerHTML = data.has_team
+      ? [['me', 'Yo'], ['team', 'Mi equipo']].map(([k, l]) => `<button type="button" class="seg-btn${data.scope === k ? ' on' : ''}" data-cmp-scope="${k}" aria-pressed="${data.scope === k}">${l}</button>`).join('')
+      : '';
+    const who = data.scope === 'me' ? 'tuyo' : 'de tu equipo';
+    $('cmp-weekly').innerHTML = renderComparison(data.weekly, 'la semana pasada', 'de la semana pasada', who);
+    $('cmp-monthly').innerHTML = renderComparison(data.monthly, 'el mes pasado', 'del mes pasado', who);
+    $('cmp-weekly-sub').textContent = `Día ${data.weekly.day} de ${data.weekly.of}`;
+    $('cmp-monthly-sub').textContent = `Día ${data.monthly.day} de ${data.monthly.of}`;
   }
-  function renderComparison(group, periodLabel) {
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cmp-scope]');
+    if (b) { cmpScope = b.dataset.cmpScope; loadComparison().catch(handleErr); }
+  });
+  function renderComparison(group, prevLabel, prevOf, who) {
     const metrics = [
-      ['guests', 'Invitados nuevos'],
-      ['signed', 'Profesionales Firmados'],
-      ['bit', 'Asistencia B.I.T'],
       ['messages', 'Mensajes enviados'],
+      ['books', 'Books'],
+      ['bom', 'Asistencia B.O.M'],
+      ['bit', 'Asistencia B.I.T'],
+      ['signed', 'Firmados'],
     ];
+    const all = metrics.reduce((t, [k]) => t + group.current[k] + group.previous[k] + group.previous_full[k], 0);
+    if (!all) return `<p class="muted">Todavía no hay actividad ${who} para comparar. Registra tu día en Mensajes y aquí verás tu avance.</p>`;
     return metrics.map(([key, label]) => {
-      const cur = group.current[key], prev = group.previous[key];
-      const delta = prev === 0 ? (cur > 0 ? '∞' : '0') : `${Math.round(((cur - prev) / prev) * 100)}%`;
+      const cur = group.current[key], prev = group.previous[key], full = group.previous_full[key];
+      let delta;
+      if (prev === 0) delta = cur > 0 ? 'Nuevo' : '—';
+      else { const pct = Math.round(((cur - prev) / prev) * 100); delta = `${pct > 0 ? '+' : ''}${pct}%`; }
       const dir = cur > prev ? 'up' : (cur < prev ? 'down' : 'flat');
-      const arrow = dir === 'up' ? '↑' : (dir === 'down' ? '↓' : '→');
+      const arrow = delta === '—' ? '' : (dir === 'up' ? '↑ ' : (dir === 'down' ? '↓ ' : '→ '));
+      const max = Math.max(cur, prev, 1);
       return `
         <div class="cmp-stat">
-          <div class="cmp-label">${label}</div>
-          <div class="cmp-vals">
-            <span class="cmp-previous">${periodLabel} anterior: ${prev}</span>
-            <span class="cmp-current">${cur}</span>
-            <span class="cmp-delta ${dir}">${arrow} ${delta}</span>
+          <div class="cmp-top">
+            <div class="cmp-label">${label}</div>
+            <div class="cmp-vals"><span class="cmp-current">${cur}</span><span class="cmp-delta ${dir}">${arrow}${delta}</span></div>
           </div>
+          <div class="cmp-bars" aria-hidden="true">
+            <i class="cmp-bar cur" style="width:${Math.round((cur / max) * 100)}%"></i>
+            <i class="cmp-bar prev" style="width:${Math.round((prev / max) * 100)}%"></i>
+          </div>
+          <div class="cmp-note">Mismo tramo ${prevOf}: <strong>${prev}</strong> · ${prevLabel.charAt(0).toUpperCase() + prevLabel.slice(1)} cerró en <strong>${full}</strong></div>
         </div>`;
     }).join('');
   }

@@ -642,15 +642,20 @@ button.primary.sm { padding: var(--space-2) var(--space-4); font-size: var(--tex
 }
 
 /* Comparación cards */
-.cmp-stat {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: var(--space-3) 0; border-bottom: 1px solid var(--border-soft);
-}
+.cmp-intro { margin: 0 0 var(--space-4); max-width: 75ch; }
+.cmp-scope { margin-bottom: var(--space-4); }
+.cmp-stat { padding: var(--space-3) 0; border-bottom: 1px solid var(--border-soft); }
 .cmp-stat:last-child { border-bottom: none; }
+.cmp-top { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .cmp-label { font-size: var(--text-sm); color: var(--ink-2); }
-.cmp-vals { display: flex; gap: var(--space-4); align-items: baseline; }
+.cmp-vals { display: flex; gap: var(--space-3); align-items: baseline; }
 .cmp-current { font-size: var(--text-xl); color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
-.cmp-previous { font-size: var(--text-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.cmp-bars { display: grid; gap: 3px; margin: var(--space-2) 0; }
+.cmp-bar { display: block; height: 4px; border-radius: 2px; min-width: 2px; transition: width var(--dur-modal) var(--ease-out); }
+.cmp-bar.cur { background: var(--accent); }
+.cmp-bar.prev { background: rgba(255, 255, 255, 0.22); }
+.cmp-note { font-size: var(--text-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.cmp-note strong { color: var(--ink-2); font-weight: 600; }
 .cmp-delta {
   font-family: var(--font-mono); font-size: var(--text-2xs); padding: var(--space-1) var(--space-2); border-radius: 3px; letter-spacing: 0.02em;
   font-weight: 500;

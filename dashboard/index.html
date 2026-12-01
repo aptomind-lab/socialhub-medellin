@@ -491,14 +491,16 @@
 
       <!-- COMPARISON -->
       <section class="view" data-view="comparison">
-        <h2 class="view-title">Comparación de producción</h2>
+        <h2 class="view-title">Comparación</h2>
+        <p class="hint cmp-intro">Cada periodo se compara con el mismo tramo del anterior (por ejemplo, de lunes a hoy contra de lunes al mismo día de la semana pasada), para que sea justo. Los números usan las mismas reglas del Embudo. Barra dorada: este periodo; gris: el anterior.</p>
+        <div class="goal-pick cmp-scope" id="cmp-scope" role="group" aria-label="Qué comparar" hidden></div>
         <div class="grid-2">
           <article class="panel">
-            <header class="panel-head"><h3>Esta semana vs. anterior</h3></header>
+            <header class="panel-head"><div><h3>Esta semana</h3><span class="muted r-sub" id="cmp-weekly-sub"></span></div></header>
             <div id="cmp-weekly"></div>
           </article>
           <article class="panel">
-            <header class="panel-head"><h3>Este mes vs. anterior</h3></header>
+            <header class="panel-head"><div><h3>Este mes</h3><span class="muted r-sub" id="cmp-monthly-sub"></span></div></header>
             <div id="cmp-monthly"></div>
           </article>
         </div>

@@ -1,6 +1,6 @@
 const express = require('express');
 const db = require('../db');
-const { requireAuth, scopeUsersClause } = require('../middleware/auth');
+const { requireAuth, scopeUsersClause, downlineUserIds } = require('../middleware/auth');
 const { STAGES, STAGE_LABELS, MESA_OWNER_ROLES } = require('../utils/stages');
 const { localNow } = require('../utils/tz');
 
@@ -402,58 +402,74 @@ router.get('/monthly', requireAuth, (req, res) => {
 });
 
 // ================= COMPARACIÓN SEMANAL Y MENSUAL =================
+// Comparación de avance: cada periodo contra el MISMO tramo del periodo anterior (p. ej. lunes a hoy vs. lunes al mismo día
+// de la semana pasada), para que no parezca una caída solo porque el periodo actual va a medias. Usa las mismas definiciones
+// que el Embudo (etapas por hora de Colombia, books = books + books de TikTok) para que los números coincidan.
+// scope=me → solo la persona; scope=team → su equipo según el rol (por defecto, el de siempre del rol).
+const ymdAddDays = (ymd, n) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+function comparisonRanges() {
+  const today = localNow().toISOString().slice(0, 10);
+  const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7; // lunes = 0
+  const monday = ymdAddDays(today, -dow);
+  const week = {
+    current: { from: monday, to: today },
+    previous: { from: ymdAddDays(monday, -7), to: ymdAddDays(today, -7) },
+    previous_full: { from: ymdAddDays(monday, -7), to: ymdAddDays(monday, -1) },
+    day: dow + 1, of: 7,
+  };
+  const [y, m, d] = today.split('-').map(Number);
+  const prevFirst = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
+  const prevLastDay = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+  const month = {
+    current: { from: `${today.slice(0, 7)}-01`, to: today },
+    previous: { from: prevFirst, to: ymdAddDays(prevFirst, Math.min(d, prevLastDay) - 1) },
+    previous_full: { from: prevFirst, to: ymdAddDays(prevFirst, prevLastDay - 1) },
+    day: d, of: new Date(Date.UTC(y, m, 0)).getUTCDate(),
+  };
+  return { week, month };
+}
+
 router.get('/comparison', requireAuth, (req, res) => {
-  const scope = scopeUsersClause(req.user, 'u');
-  let moduleFilter = { sql: '', params: [] };
-  if (req.query.module_id) {
-    const m = db.prepare('SELECT system_id FROM modules WHERE id = ?').get(req.query.module_id);
-    const allowed =
-      req.user.role === 'lider_supremo' ||
-      (req.user.role === 'system_leader' && m && m.system_id === req.user.system_id) ||
-      parseInt(req.query.module_id, 10) === req.user.module_id;
-    if (allowed) moduleFilter = { sql: ' AND u.module_id = ?', params: [req.query.module_id] };
+  const actor = req.user;
+  const isLeader = actor.role !== 'distributor';
+  const hasTeam = isLeader || downlineUserIds(actor.id).length > 1;
+  const scopeKey = req.query.scope === 'me' || (req.query.scope !== 'team' && !hasTeam) ? 'me' : 'team';
+
+  let who;
+  if (scopeKey === 'me') who = { sql: ' AND u.id = ?', params: [actor.id] };
+  else {
+    const scope = scopeUsersClause(actor, 'u');
+    who = { sql: scope.sql, params: [...scope.params] };
+    if (req.query.module_id) {
+      const m = db.prepare('SELECT system_id FROM modules WHERE id = ?').get(req.query.module_id);
+      const allowed =
+        actor.role === 'lider_supremo' ||
+        (actor.role === 'system_leader' && m && m.system_id === actor.system_id) ||
+        parseInt(req.query.module_id, 10) === actor.module_id;
+      if (allowed) { who.sql += ' AND u.module_id = ?'; who.params.push(req.query.module_id); }
+    }
   }
 
-  function metricsInRange(from, to) {
-    const guests = db.prepare(`
-      SELECT COUNT(*) AS c FROM guests g
-      JOIN users u ON u.id = g.distributor_id
-      WHERE date(g.created_at) BETWEEN ? AND ?
-      ${scope.sql} ${moduleFilter.sql}
-    `).get(from, to, ...scope.params, ...moduleFilter.params).c;
-    const signed = db.prepare(`
-      SELECT COUNT(*) AS c FROM stage_history h
-      JOIN guests g ON g.id = h.guest_id
-      JOIN users u ON u.id = g.distributor_id
-      WHERE h.to_stage = 'FIRMADO' AND date(h.scanned_at, '-5 hours') BETWEEN ? AND ?
-      ${scope.sql} ${moduleFilter.sql}
-    `).get(from, to, ...scope.params, ...moduleFilter.params).c;
-    const bit = db.prepare(`
-      SELECT COUNT(DISTINCT h.guest_id) AS c FROM stage_history h
-      JOIN guests g ON g.id = h.guest_id
-      JOIN users u ON u.id = g.distributor_id
-      WHERE h.to_stage = 'BIT' AND date(h.scanned_at, '-5 hours') BETWEEN ? AND ?
-      ${scope.sql} ${moduleFilter.sql}
-    `).get(from, to, ...scope.params, ...moduleFilter.params).c;
-    const messages = db.prepare(`
-      SELECT IFNULL(SUM(dm.messages),0) AS t FROM daily_activity dm
-      JOIN users u ON u.id = dm.user_id
-      WHERE dm.date BETWEEN ? AND ?
-      ${scope.sql} ${moduleFilter.sql}
-    `).get(from, to, ...scope.params, ...moduleFilter.params).t;
-    return { from, to, guests, signed, bit, messages };
+  const stageCount = (stage, from, to) => db.prepare(`
+    SELECT COUNT(DISTINCT h.guest_id) AS c FROM stage_history h
+    JOIN guests g ON g.id = h.guest_id
+    JOIN users u ON u.id = g.distributor_id
+    WHERE h.to_stage = ? AND date(h.scanned_at, '-5 hours') BETWEEN ? AND ? ${who.sql}
+  `).get(stage, from, to, ...who.params).c;
+
+  function metricsInRange({ from, to }) {
+    const act = db.prepare(`
+      SELECT IFNULL(SUM(a.messages), 0) AS messages, IFNULL(SUM(a.books), 0) + IFNULL(SUM(a.tiktok_books), 0) AS books
+      FROM daily_activity a JOIN users u ON u.id = a.user_id
+      WHERE a.date BETWEEN ? AND ? ${who.sql}
+    `).get(from, to, ...who.params);
+    return { from, to, messages: act.messages, books: act.books, bom: stageCount('BOM', from, to), bit: stageCount('BIT', from, to), signed: stageCount('FIRMADO', from, to) };
   }
+  const pack = (r) => ({ day: r.day, of: r.of, current: metricsInRange(r.current), previous: metricsInRange(r.previous), previous_full: metricsInRange(r.previous_full) });
 
-  const thisWeek = buildWeekRange(0);
-  const lastWeek = buildWeekRange(1);
-  const thisMonth = buildMonthRange();
-  const last = localNow(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth() - 1);
-  const lastMonth = buildMonthRange(`${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, '0')}`);
-
-  res.json({
-    weekly: { current: metricsInRange(thisWeek.from, thisWeek.to), previous: metricsInRange(lastWeek.from, lastWeek.to) },
-    monthly: { current: metricsInRange(thisMonth.from, thisMonth.to), previous: metricsInRange(lastMonth.from, lastMonth.to) },
-  });
+  const r = comparisonRanges();
+  res.json({ scope: scopeKey, has_team: hasTeam, weekly: pack(r.week), monthly: pack(r.month) });
 });
 
 // ================= KPIs ESPECÍFICOS DE LÍDER PRODUCTIVO =================
