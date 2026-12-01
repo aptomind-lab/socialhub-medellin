@@ -165,7 +165,7 @@ router.post('/scan', requireAuth, requireRole('lider_supremo', 'system_leader', 
     LEFT JOIN modules m ON m.id = u.module_id
     WHERE g.qr_token = ?
   `).get(cleanedToken);
-  if (!guest || (req.user.role !== 'lider_supremo' && guest.owner_system_id !== req.user.system_id)) {
+  if (!guest || (req.user.role !== 'lider_supremo' && guest.owner_system_id != null && guest.owner_system_id !== req.user.system_id)) {
     return res.status(404).json({ error: 'QR inválido o no encontrado' });
   }
 

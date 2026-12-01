@@ -22,8 +22,9 @@ const { generateInitialPassword } = require('../utils/password');
 // Roles que trabajan con invitados desde el escáner / la firma. Cualquier otro usuario no puede consultar, escanear ni firmar a nadie.
 const FIELD_ROLES = ['lider_supremo', 'system_leader', 'module_leader', 'productive_leader'];
 const requireFieldRole = requireRole(...FIELD_ROLES);
-// Un líder solo trabaja con invitados de su propio sistema (el Líder Supremo, con todos).
-const sameSystem = (actor, ownerSystemId) => actor.role === 'lider_supremo' || (ownerSystemId != null && ownerSystemId === actor.system_id);
+// Un líder solo trabaja con invitados de su propio sistema o sin sistema (el Líder Supremo, con todos).
+// Los invitados de quien no tiene sistema (p. ej. el Líder Supremo) los pueden escanear los líderes de cualquier sistema.
+const sameSystem = (actor, ownerSystemId) => actor.role === 'lider_supremo' || ownerSystemId == null || ownerSystemId === actor.system_id;
 // ¿El invitado está en el alcance de quien consulta (mismo criterio que la lista de invitados)?
 function guestVisible(actor, guestId) {
   const scope = scopeUsersClause(actor, 'u');
