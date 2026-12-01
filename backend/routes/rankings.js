@@ -2,11 +2,12 @@
 const express = require('express');
 const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
+const { localNow } = require('../utils/tz');
 
 const router = express.Router();
 
 function currentMonth() {
-  return new Date().toISOString().slice(0, 7);
+  return localNow().toISOString().slice(0, 7);
 }
 function monthRange(yyyymm) {
   const [y, m] = yyyymm.split('-').map(Number);

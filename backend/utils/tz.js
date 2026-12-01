@@ -17,4 +17,11 @@ function localTime(d = new Date(), offset = TZ_OFFSET_HOURS) {
   return shifted.toISOString().slice(11, 16);
 }
 
-module.exports = { SQL_TZ, TZ_OFFSET_HOURS, localDate, localTime };
+// "Ahora" en hora local: un Date cuyos campos UTC (getUTCFullYear, getUTCMonth, getUTCDate…) son la hora de pared local.
+// Úsalo en vez de `new Date()` para calcular "hoy", "esta semana" o "este mes"; con UTC puro, pasadas las 7 p.m.
+// de Colombia ya es el día (y a fin de mes, el mes) siguiente.
+function localNow(offset = TZ_OFFSET_HOURS) {
+  return new Date(Date.now() + offset * 3600 * 1000);
+}
+
+module.exports = { SQL_TZ, TZ_OFFSET_HOURS, localDate, localTime, localNow };

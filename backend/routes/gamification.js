@@ -4,6 +4,7 @@ const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const gam = require('../utils/gamification');
 const league = require('../utils/league');
+const { localNow } = require('../utils/tz');
 
 const router = express.Router();
 
@@ -26,7 +27,7 @@ router.put('/goal', requireAuth, (req, res) => {
 
 // Top 3 mesa esta semana — visible para integrantes de la mesa + niveles superiores.
 router.get('/rankings/week', requireAuth, (req, res) => {
-  const weekStart = gam.mondayOf(new Date().toISOString().slice(0, 10));
+  const weekStart = gam.mondayOf(localNow().toISOString().slice(0, 10));
 
   // Encontrar la mesa del actor.
   let plId;
@@ -53,7 +54,7 @@ router.get('/rankings/week', requireAuth, (req, res) => {
 
 // Top 3 módulo este mes.
 router.get('/rankings/month', requireAuth, (req, res) => {
-  const monthStart = new Date().toISOString().slice(0, 7) + '-01';
+  const monthStart = localNow().toISOString().slice(0, 7) + '-01';
   const moduleId = req.user.role === 'system_leader' ? (req.query.module_id || null) : req.user.module_id;
   if (!moduleId) return res.json({ scope: 'module', rows: [] });
 

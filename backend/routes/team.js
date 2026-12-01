@@ -7,14 +7,15 @@ const express = require('express');
 const db = require('../db');
 const { requireAuth, requireRole, scopeUsersClause } = require('../middleware/auth');
 const { getISOWeek } = require('../utils/calendar');
+const { localNow } = require('../utils/tz');
 
 const router = express.Router();
 
 function rangeBounds() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localNow().toISOString().slice(0, 10);
   const monthStart = today.slice(0, 7) + '-01';
   // Lunes de la semana actual
-  const d = new Date();
+  const d = localNow();
   const dow = (d.getUTCDay() + 6) % 7; // L=0
   const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - dow));
   const weekStart = monday.toISOString().slice(0, 10);

@@ -5,6 +5,7 @@
 const express = require('express');
 const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
+const { localNow } = require('../utils/tz');
 
 const router = express.Router();
 
@@ -13,7 +14,7 @@ function daysInMonth(year, month1) {
 }
 
 router.get('/calendar', requireAuth, (req, res) => {
-  const monthStr = req.query.month || new Date().toISOString().slice(0, 7);
+  const monthStr = req.query.month || localNow().toISOString().slice(0, 7);
   const m = /^(\d{4})-(\d{2})$/.exec(monthStr);
   if (!m) return res.status(400).json({ error: 'month inválido (formato YYYY-MM)' });
   const year = parseInt(m[1], 10);

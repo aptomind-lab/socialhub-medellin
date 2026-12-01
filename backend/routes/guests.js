@@ -461,7 +461,7 @@ router.post('/:id/sign', requireAuth, (req, res) => {
     if (clash) return res.status(409).json({ error: 'El ID de distribuidor ya está en uso' });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate(); // hora de Colombia
   const month = today.slice(0, 7);
   const defaultPwd = password || process.env.DEFAULT_USER_PASSWORD || 'Sh2026!';
   const hash = bcrypt.hashSync(defaultPwd, 10);
@@ -545,7 +545,7 @@ router.patch('/:id/stage', requireAuth, requireRole('lider_supremo', 'system_lea
     return res.status(409).json({ error: 'Invitado ya firmado — no se puede revertir aquí' });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate(); // hora de Colombia
   const prev = guest.current_stage;
 
   db.prepare(`

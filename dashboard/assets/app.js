@@ -31,6 +31,10 @@
   let scannableStages = [];
   let charts = {};
 
+  // Fecha/hora de pared del navegador como un Date cuyos campos UTC son la hora local. Con `new Date()` en UTC,
+  // pasadas las 7 p.m. en Colombia ya es "mañana" (y a fin de mes, el mes siguiente).
+  const localNow = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+
   // ============ API ============
   async function api(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
@@ -905,7 +909,7 @@
 
     // Auto-rellenar fechas según modo (a menos que sea 'custom').
     if (mode !== 'custom') {
-      const now = new Date();
+      const now = localNow();
       if (mode === 'week') {
         const dow = now.getUTCDay(); // 0=Dom
         const monday = new Date(now); monday.setUTCDate(now.getUTCDate() - ((dow + 6) % 7));
@@ -918,7 +922,7 @@
         fTo.value   = fmt(new Date(Date.UTC(y, m + 1, 0)));
       }
     } else if (!fFrom.value || !fTo.value) {
-      const now = new Date();
+      const now = localNow();
       const y = now.getUTCFullYear(), m = now.getUTCMonth();
       fFrom.value = fmt(new Date(Date.UTC(y, m, 1)));
       fTo.value   = fmt(new Date(Date.UTC(y, m + 1, 0)));
@@ -1325,7 +1329,7 @@
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `embudo-${stage}-${new Date().toISOString().slice(0,10)}.csv`;
+    a.download = `embudo-${stage}-${localNow().toISOString().slice(0,10)}.csv`;
     a.click();
   }
 
@@ -2117,14 +2121,14 @@
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const ts = new Date().toISOString().slice(0, 10);
+    const ts = localNow().toISOString().slice(0, 10);
     a.href = url; a.download = `invitados-${ts}.csv`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function weekRangeISO() {
-    const now = new Date();
+    const now = localNow();
     const dow = (now.getUTCDay() + 6) % 7; // L=0
     const mon = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - dow));
     const sun = new Date(mon); sun.setUTCDate(mon.getUTCDate() + 6);
@@ -3349,7 +3353,7 @@ async function loadEvents() {
           if (ev.recurrence_type === 'weekly' && ev.recurrence_days) {
             return ev.recurrence_days.split(',').map((s) => s.trim().toLowerCase()).includes(todayKey);
           }
-          return ev.date === new Date().toISOString().slice(0, 10);
+          return ev.date === localNow().toISOString().slice(0, 10);
         };
         // Ordena: primero los de hoy, después el resto
         events.sort((a, b) => Number(isToday(b)) - Number(isToday(a)));

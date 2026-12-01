@@ -2,11 +2,12 @@ const express = require('express');
 const db = require('../db');
 const { requireAuth, scopeUsersClause } = require('../middleware/auth');
 const { STAGES, STAGE_LABELS, MESA_OWNER_ROLES } = require('../utils/stages');
+const { localNow } = require('../utils/tz');
 
 const router = express.Router();
 
 function buildMonthRange(month) {
-  const ref = month ? new Date(month + '-01T00:00:00Z') : new Date();
+  const ref = month ? new Date(month + '-01T00:00:00Z') : localNow();
   const y = ref.getUTCFullYear();
   const m = ref.getUTCMonth();
   const from = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
@@ -15,7 +16,7 @@ function buildMonthRange(month) {
 }
 
 function buildWeekRange(weekOffset = 0) {
-  const now = new Date();
+  const now = localNow();
   const day = (now.getUTCDay() + 6) % 7; // Lunes = 0
   const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - day - 7 * weekOffset));
   const sunday = new Date(monday); sunday.setUTCDate(monday.getUTCDate() + 6);
@@ -446,7 +447,7 @@ router.get('/comparison', requireAuth, (req, res) => {
   const thisWeek = buildWeekRange(0);
   const lastWeek = buildWeekRange(1);
   const thisMonth = buildMonthRange();
-  const last = new Date(); last.setUTCMonth(last.getUTCMonth() - 1);
+  const last = localNow(); last.setUTCDate(1); last.setUTCMonth(last.getUTCMonth() - 1);
   const lastMonth = buildMonthRange(`${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, '0')}`);
 
   res.json({
@@ -683,9 +684,7 @@ router.get('/funnel/bit-cycle', requireAuth, (req, res) => {
 
   // 3 días hábiles desde hoy (Colombia local). Lun-Vie.
   function businessDaysAgo(n) {
-    const d = new Date();
-    // Convertir a Colombia local restando 5h
-    d.setUTCHours(d.getUTCHours() - 5);
+    const d = localNow(); // hora de Colombia
     let remaining = n;
     while (remaining > 0) {
       d.setUTCDate(d.getUTCDate() - 1);
