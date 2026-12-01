@@ -3772,6 +3772,7 @@ async function loadEvents() {
       if (window.MXRacha) window.MXRacha.load();
       refreshAlertBadge();
       refreshStreakBadge();
+      if (window.MXTour) window.MXTour.maybeStart();
       // Auto-refresh del badge cada 60s
       if (window._shBadgeTimer) clearInterval(window._shBadgeTimer);
       window._shBadgeTimer = setInterval(refreshAlertBadge, 60 * 1000);

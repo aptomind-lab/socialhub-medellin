@@ -73,6 +73,7 @@ app.use('/api/sysadmin', require('./routes/sysadmin'));
 app.use('/api/genealogy', require('./routes/genealogy'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/distribution', require('./routes/distribution'));
+app.use('/api/tour', require('./routes/tour'));
 
 app.get('/g/:token', (req, res) => {
   const db = require('./db');

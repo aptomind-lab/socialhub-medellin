@@ -55,6 +55,14 @@ function ensureSchema() {
       UNIQUE (owner_id, guest_id));
     CREATE UNIQUE INDEX IF NOT EXISTS ux_geneal_plan_slot ON geneal_plans(owner_id, IFNULL(parent_node_id, 0), side);
   `);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS geneal_profile (
+      owner_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      sponsor_name TEXT, sponsor_bhip TEXT, sponsor_none INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+  `);
+  addColumn('geneal_nodes', 'is_direct', 'INTEGER'); // 1 = lo firmó el dueño del árbol, 0 = spillover (lo firmó otra persona), NULL = no se sabe
+  addColumn('geneal_nodes', 'enroller_name', 'TEXT'); // quién lo firmó cuando es spillover (opcional)
   addColumn('geneal_nodes', 'link_status', "TEXT NOT NULL DEFAULT 'none'"); // none | pending | accepted | rejected
   addColumn('geneal_nodes', 'requested_at', 'TEXT');
   addColumn('geneal_nodes', 'responded_at', 'TEXT');
@@ -122,7 +130,11 @@ function personFields(ownerId, input, current = null) {
   if (!KINDS.includes(kind)) return { error: 'Elige si es profesional o líder productivo.' };
   const dup = bhip && db.prepare('SELECT id, full_name FROM geneal_nodes WHERE owner_id = ? AND bhip_id = ? AND id != ?').get(ownerId, bhip, current ? current.id : 0);
   if (dup) return { error: `Ese ID BHIP ya está en tu genealogía (${dup.full_name}).` };
-  return { value: { full_name: name, bhip_id: bhip, kind, user_id: linked ? linked.id : null } };
+  let isDirect = current ? current.is_direct : null;
+  if (input.is_direct !== undefined) isDirect = input.is_direct === 'yes' || input.is_direct === 1 || input.is_direct === true ? 1 : (input.is_direct === 'no' || input.is_direct === 0 || input.is_direct === false ? 0 : null);
+  let enroller = input.enroller_name !== undefined ? (cleanName(input.enroller_name) || null) : (current ? current.enroller_name : null);
+  if (isDirect !== 0) enroller = null; // solo tiene sentido cuando lo firmó otra persona
+  return { value: { full_name: name, bhip_id: bhip, kind, user_id: linked ? linked.id : null, is_direct: isDirect, enroller_name: enroller } };
 }
 
 // ─────── Árbol compuesto ───────
@@ -160,7 +172,8 @@ function compose(viewerId) {
       const d = {
         key: `n${c.id}`, id: c.id, parent_key: f.parentKey, side: c.side, depth: f.depth, team,
         tree_owner: c.owner_id, editable: c.owner_id === viewerId, full_name: c.full_name, bhip_id: c.bhip_id, kind: c.kind,
-        user_id: c.user_id, link_status: c.user_id ? c.link_status : 'none', accepted: accepted && !dup, dup,
+        user_id: c.user_id, link_status: c.user_id ? c.link_status : 'none', accepted: accepted && !dup,
+        is_direct: c.is_direct, enroller_name: c.enroller_name, dup,
       };
       nodes.push(d);
       const sources = [{ owner: c.owner_id, parentId: c.id }];
@@ -215,8 +228,8 @@ function addNode(ownerId, input) {
   db.transaction(() => {
     // Si ahí había un seguimiento colocado, la persona real lo reemplaza.
     db.prepare('DELETE FROM geneal_plans WHERE owner_id = ? AND IFNULL(parent_node_id, 0) = ? AND side = ?').run(ownerId, parentId || 0, side);
-    id = db.prepare('INSERT INTO geneal_nodes (owner_id, parent_id, side, full_name, bhip_id, user_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(ownerId, parentId, side, v.full_name, v.bhip_id, v.user_id, v.kind).lastInsertRowid;
+    id = db.prepare('INSERT INTO geneal_nodes (owner_id, parent_id, side, full_name, bhip_id, user_id, kind, is_direct, enroller_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(ownerId, parentId, side, v.full_name, v.bhip_id, v.user_id, v.kind, v.is_direct, v.enroller_name).lastInsertRowid;
   })();
   if (v.user_id) sendRequest(ownerId, nodeOf(id));
   return { node: nodeOf(id) };
@@ -229,8 +242,8 @@ function updateNode(ownerId, id, input) {
   if (f.error) return f;
   const v = f.value;
   const changedUser = v.user_id !== n.user_id;
-  db.prepare("UPDATE geneal_nodes SET full_name = ?, bhip_id = ?, user_id = ?, kind = ?, updated_at = datetime('now'), link_status = ? WHERE id = ?")
-    .run(v.full_name, v.bhip_id, v.user_id, v.kind, changedUser ? 'none' : n.link_status, id);
+  db.prepare("UPDATE geneal_nodes SET full_name = ?, bhip_id = ?, user_id = ?, kind = ?, is_direct = ?, enroller_name = ?, updated_at = datetime('now'), link_status = ? WHERE id = ?")
+    .run(v.full_name, v.bhip_id, v.user_id, v.kind, v.is_direct, v.enroller_name, changedUser ? 'none' : n.link_status, id);
   if (v.user_id && changedUser) sendRequest(ownerId, nodeOf(id)); // otra persona: se pide su aceptación de nuevo
   return { node: nodeOf(id) };
 }
@@ -522,6 +535,32 @@ function peopleWithTrees(visibleIds, exceptId) {
     WHERE n.owner_id IN (${ids.join(',')}) GROUP BY u.id ORDER BY u.full_name`).all();
 }
 
+// ─────── Quién te firmó (patrocinador) ───────
+const profileOf = (ownerId) => db.prepare('SELECT * FROM geneal_profile WHERE owner_id = ?').get(ownerId) || {};
+function sponsorOf(ownerId) {
+  const p = profileOf(ownerId);
+  if (p.sponsor_none) return { none: true, name: null, bhip_id: null, in_platform: false };
+  if (!p.sponsor_name) return null;
+  const u = userByBhip(p.sponsor_bhip);
+  return { none: false, name: p.sponsor_name, bhip_id: p.sponsor_bhip || null, in_platform: !!u };
+}
+function setSponsor(ownerId, input) {
+  const none = input.none === true || input.none === 'true';
+  let name = null; let bhip = null;
+  if (!none) {
+    bhip = cleanBhip(input.bhip_id);
+    const linked = userByBhip(bhip);
+    const owner = db.prepare('SELECT distributor_code FROM users WHERE id = ?').get(ownerId);
+    if ((linked && linked.id === ownerId) || (bhip && owner && bhip === owner.distributor_code)) return { error: 'Ese es tu propio ID BHIP.' };
+    name = cleanName(input.full_name) || (linked ? linked.full_name : '');
+    if (!name) return { error: 'Escribe el nombre de quien te firmó.' };
+  }
+  db.prepare(`INSERT INTO geneal_profile (owner_id, sponsor_name, sponsor_bhip, sponsor_none, updated_at) VALUES (?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(owner_id) DO UPDATE SET sponsor_name = excluded.sponsor_name, sponsor_bhip = excluded.sponsor_bhip, sponsor_none = excluded.sponsor_none, updated_at = datetime('now')`)
+    .run(ownerId, name, bhip, none ? 1 : 0);
+  return { sponsor: sponsorOf(ownerId) };
+}
+
 // Líder Supremo: TODOS los árboles que se están llenando (estén o no conectados entre sí), del más reciente al más antiguo.
 function allTrees(now = new Date()) {
   const rows = db.prepare('SELECT owner_id, id, parent_id, side, link_status, user_id, created_at, updated_at FROM geneal_nodes').all();
@@ -567,6 +606,7 @@ function allTrees(now = new Date()) {
 }
 
 module.exports = {
+  sponsorOf, setSponsor,
   allTrees,
   KINDS, KIND_LABEL, PERIODS, MAX_NODES, MIN_BOOKS_FOR_RATE,
   cleanBhip, lookup, nodesOf, compose, addNode, updateNode, moveNode, removeNode,

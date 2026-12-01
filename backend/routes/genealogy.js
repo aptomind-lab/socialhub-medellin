@@ -27,7 +27,14 @@ router.get('/', (req, res) => {
   const own = ownerId === req.user.id;
   const people = own ? G.peopleWithTrees(visibleUserIds(req.user), req.user.id) : [];
   if (!own) ov.requests = { incoming: [], pending: 0 }; // las solicitudes recibidas son privadas de cada persona
-  res.json({ ...ov, can_edit: own, people });
+  res.json({ ...ov, can_edit: own, people, sponsor: G.sponsorOf(ownerId) });
+});
+
+// Quién te firmó (patrocinador): por ID BHIP, por nombre o "no lo sé".
+router.put('/sponsor', writeLimiter, (req, res) => {
+  const r = G.setSponsor(req.user.id, req.body || {});
+  if (r.error) return fail(res, r);
+  res.json(r);
 });
 
 // Solo Líder Supremo: todos los árboles que la gente va llenando, conectados entre sí o no.

@@ -58,6 +58,7 @@
       ${toolbar(d)}
       ${d.can_edit ? '' : `<div class="gn-viewing">Estás viendo la genealogía de <strong>${esc(d.owner.full_name)}</strong> (${esc(d.owner.role_label)}). Solo lectura: ves lo que esa persona ve.</div>`}
       ${d.can_edit ? requestsBanner(d) : ''}
+      ${d.can_edit ? sponsorPanel(d) : ''}
       ${empty && d.can_edit ? intro() : ''}
       ${tiles(d)}
       <div class="gn-stage${state.full ? ' is-full' : ''}" id="gn-stage">
@@ -116,6 +117,55 @@
         </div>
       </div>
     </div>`;
+  }
+
+  // Quién te firmó: no siempre es la persona que tienes arriba en el árbol, por eso se pregunta aparte.
+  function sponsorPanel(d) {
+    const sp = d.sponsor;
+    if (!sp) {
+      return `<article class="panel gn-sponsor">
+        <div><h3 class="gn-req-title">¿Quién te firmó?</h3>
+        <p class="how-p">Es tu patrocinador: la persona que te inscribió en el negocio. Puede ser distinta a la que tienes arriba en tu árbol, por eso lo preguntamos aparte. Si no recuerdas su ID BHIP, con su nombre basta.</p></div>
+        <button type="button" class="primary" data-gn="sponsor">Responder</button></article>`;
+    }
+    const who = sp.none ? 'Eres el primero de tu línea (sin patrocinador)' : `Te firmó <strong>${esc(sp.name)}</strong>${sp.bhip_id ? ` · ${esc(sp.bhip_id)}` : ''}${sp.in_platform ? ' · está en la plataforma' : ''}`;
+    return `<div class="gn-sponsor-line">${who}<button type="button" class="gn-link" data-gn="sponsor">Cambiar</button></div>`;
+  }
+  function openSponsor() {
+    const sp = (state.data && state.data.sponsor) || {};
+    MX.openModal('¿Quién te firmó?', `
+      <p class="r-hint gn-where">Es la persona que te inscribió en el negocio. Solo lo guardamos como dato tuyo: no le enviamos ninguna solicitud ni ve tus datos por esto.</p>
+      <form id="gn-sp-form" autocomplete="off">
+        <div class="field"><label for="gn-sp-name">Su nombre completo</label><input type="text" id="gn-sp-name" maxlength="120" value="${esc(sp.name || '')}" placeholder="Como lo conoces" /></div>
+        <div class="field"><label for="gn-sp-bhip">Su ID BHIP (si lo sabes)</label><input type="text" id="gn-sp-bhip" maxlength="30" autocapitalize="characters" spellcheck="false" class="upper" value="${esc(sp.bhip_id || '')}" placeholder="Opcional" />
+          <div class="gn-verify" id="gn-sp-lookup"><p class="r-hint">Con el ID verás su nombre para confirmar que es la persona correcta. Si no lo sabes, deja este campo vacío.</p></div></div>
+        <div id="gn-sp-err" class="error" hidden></div>
+        <div class="gn-form-actions">
+          <button type="submit" class="primary">Guardar</button>
+          <button type="button" class="ghost-btn" data-sp-none="1">No lo sé / soy el primero de mi línea</button>
+        </div>
+      </form>`);
+    let timer = null; let seq = 0;
+    $('gn-sp-bhip').addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const v = $('gn-sp-bhip').value.trim(); const box = $('gn-sp-lookup'); const mine = ++seq;
+        if (!v) return;
+        try {
+          const r = await MX.api(`/api/genealogy/lookup?bhip=${encodeURIComponent(v)}`);
+          if (mine !== seq || !$('gn-sp-lookup')) return;
+          if (r.is_you) box.innerHTML = '<p class="gn-v gn-v--bad">Ese es tu propio ID BHIP.</p>';
+          else if (r.found) { box.innerHTML = `<div class="gn-v gn-v--ok"><div class="gn-v-name">${esc(r.full_name)}</div><div class="gn-v-meta">${esc(r.role_label)}${r.system_name ? ` · ${esc(r.system_name)}` : ''}${r.module_number ? ` · Módulo ${esc(r.module_number)}` : ''}</div><p class="r-hint">¿Es quien te firmó?</p></div>`; $('gn-sp-name').value = r.full_name; }
+          else box.innerHTML = '<p class="r-hint">Ese ID no está en la plataforma: se guarda con el nombre que escribas.</p>';
+        } catch (e) { /* la consulta es solo una ayuda */ }
+      }, 350);
+    });
+    $('gn-sp-name').focus();
+  }
+  async function saveSponsor(body) {
+    const box = $('gn-sp-err');
+    try { await MX.api('/api/genealogy/sponsor', { method: 'PUT', body: JSON.stringify(body) }); MX.closeModal(); await load(); }
+    catch (err) { if (box) { box.textContent = err.message; box.hidden = false; } }
   }
 
   // Primera vez: explica el proceso y el beneficio.
@@ -401,7 +451,8 @@
       const s = d.self;
       return `<div class="gn-sh-head"><div><h4>${esc(d.owner.full_name)}</h4><span class="muted">${esc(d.owner.bhip_id || '')} · ${esc(d.can_edit ? 'Tú' : d.owner.role_label)}</span></div><button type="button" class="gn-x" data-gn="close" aria-label="Cerrar">×</button></div>
         <div class="gn-sh-grid">${statCell('Books', num(s.books))}${statCell('Shows', num(s.shows))}${statCell('Boletos pagos', num(s.boletos_pago))}${statCell('B.I.T', num(s.bit))}</div>
-        <p class="r-hint">Tus números del periodo (${esc(d.period_label.toLowerCase())}).</p>`;
+        <p class="r-hint">${d.can_edit ? 'Tus números' : 'Sus números'} del periodo (${esc(d.period_label.toLowerCase())}).</p>
+        ${d.sponsor ? `<p class="r-hint">${d.sponsor.none ? 'Primero de su línea (sin patrocinador).' : `${d.can_edit ? 'Te' : 'Lo'} firmó <strong>${esc(d.sponsor.name)}</strong>${d.sponsor.bhip_id ? ` (${esc(d.sponsor.bhip_id)})` : ''}.`}</p>` : ''}`;
     }
     const n = d.nodes.find((x) => x.key === key); if (!n) return '';
     const head = `<div class="gn-sh-head"><div><h4>${esc(n.full_name)}</h4><span class="muted">${n.ghost ? 'Seguimiento' : `${esc(n.bhip_id || 'sin ID')} · ${esc(d.kind_labels[n.kind] || n.kind)}`}</span></div><button type="button" class="gn-x" data-gn="close" aria-label="Cerrar">×</button></div>`;
@@ -423,7 +474,9 @@
         <button type="button" class="gn-mini" data-gn="move" data-id="${n.id}">Mover</button>
         ${n.user_id && n.link_status !== 'accepted' && !n.dup ? `<button type="button" class="gn-mini" data-gn="reinvite" data-id="${n.id}">Volver a invitar</button>` : ''}
         <button type="button" class="gn-mini gn-mini--danger" data-gn="del" data-id="${n.id}">Quitar</button></div>` : '';
-    return `${head}<div class="gn-sh-tags">${linkText(n)}<span class="tag gray tag--xs">Equipo ${TEAM_LABEL[n.team]} · nivel ${n.depth}</span></div>${body}${own}${acts}`;
+    const how = n.is_direct === 1 ? `<span class="tag gray tag--xs">${d.can_edit && n.editable ? 'Directo tuyo' : 'Directo'}</span>`
+      : n.is_direct === 0 ? `<span class="tag gray tag--xs">Spillover${n.enroller_name ? ` · lo firmó ${esc(n.enroller_name)}` : ''}</span>` : '';
+    return `${head}<div class="gn-sh-tags">${linkText(n)}<span class="tag gray tag--xs">Equipo ${TEAM_LABEL[n.team]} · nivel ${n.depth}</span>${how}</div>${body}${own}${acts}`;
   }
   function ownerOfTree(d, n) { // nombre de la persona dueña de esa rama
     const o = d.nodes.find((x) => !x.ghost && x.user_id === n.tree_owner && x.accepted);
@@ -461,6 +514,10 @@
         <div class="field"><label for="gn-name">Nombre completo</label><input type="text" id="gn-name" maxlength="120" required value="${esc(n ? n.full_name : '')}" /></div>
         <div class="field"><label for="gn-kind">Tipo</label>
           <select id="gn-kind"><option value="profesional"${n && n.kind === 'profesional' || !n ? ' selected' : ''}>Profesional</option><option value="lider_productivo"${n && n.kind === 'lider_productivo' ? ' selected' : ''}>Líder productivo</option></select></div>
+        <div class="field"><label for="gn-direct">¿Cómo llegó a tu equipo?</label>
+          <select id="gn-direct"><option value="">No estoy seguro</option><option value="yes"${n && n.is_direct === 1 ? ' selected' : ''}>Es mi directo (lo firmé yo)</option><option value="no"${n && n.is_direct === 0 ? ' selected' : ''}>Es spillover (lo firmó otra persona)</option></select>
+          <p class="r-hint">Estar en el primer lugar de tu equipo no siempre significa que lo firmaste tú. Este dato hace tu genealogía más precisa.</p></div>
+        <div class="field" id="gn-enr-wrap"${n && n.is_direct === 0 ? '' : ' hidden'}><label for="gn-enroller">¿Quién lo firmó? (opcional)</label><input type="text" id="gn-enroller" maxlength="120" value="${esc(n && n.enroller_name ? n.enroller_name : '')}" placeholder="Nombre de quien lo firmó" /></div>
         <div id="gn-err" class="error" hidden></div>
         <div class="gn-form-actions">
           <button type="submit" class="primary" data-mode="close">Guardar</button>
@@ -471,6 +528,7 @@
     form.dataset.parent = parent || ''; form.dataset.side = side || ''; form.dataset.edit = edit || '';
     let kindTouched = !!n;
     $('gn-kind').addEventListener('change', () => { kindTouched = true; });
+    $('gn-direct').addEventListener('change', () => { $('gn-enr-wrap').hidden = $('gn-direct').value !== 'no'; });
     let timer = null; let seq = 0;
     const check = () => {
       clearTimeout(timer);
@@ -500,7 +558,7 @@
   async function submitForm(e) {
     e.preventDefault();
     const form = e.target; const more = e.submitter && e.submitter.dataset.mode === 'more';
-    const body = { full_name: $('gn-name').value, bhip_id: $('gn-bhip').value, kind: $('gn-kind').value };
+    const body = { full_name: $('gn-name').value, bhip_id: $('gn-bhip').value, kind: $('gn-kind').value, is_direct: $('gn-direct').value, enroller_name: $('gn-enroller').value };
     try {
       if (form.dataset.edit) { await MX.api(`/api/genealogy/nodes/${form.dataset.edit}`, { method: 'PATCH', body: JSON.stringify(body) }); MX.closeModal(); await load(); return; }
       const parent = form.dataset.parent ? parseInt(form.dataset.parent, 10) : null;
@@ -588,7 +646,10 @@
   async function unplace(guest) { try { await MX.api(`/api/genealogy/followups/${guest}/place`, { method: 'DELETE' }); state.selected = null; await load(); } catch (err) { alert(err.message); } }
 
   // ───────────── Eventos ─────────────
-  document.addEventListener('submit', (e) => { if (e.target && e.target.id === 'gn-form') submitForm(e); });
+  document.addEventListener('submit', (e) => {
+    if (e.target && e.target.id === 'gn-form') submitForm(e);
+    if (e.target && e.target.id === 'gn-sp-form') { e.preventDefault(); saveSponsor({ full_name: $('gn-sp-name').value, bhip_id: $('gn-sp-bhip').value }); }
+  });
   document.addEventListener('change', async (e) => {
     if (e.target.id === 'gn-owner') { state.owner = e.target.value; state.collapsed.clear(); state.seeded = false; state.selected = null; state.mode = null; state.data = null; state.fitted = false; await load(false); return; }
     if (e.target.dataset && e.target.dataset.gnGoal) {
@@ -603,6 +664,7 @@
   }, true);
 
   document.addEventListener('click', async (e) => {
+    if (e.target.closest && e.target.closest('[data-sp-none]')) { saveSponsor({ none: true }); return; }
     const bell = e.target.closest('#notif-bell');
     if (bell) { openBell(); return; }
     const rs = e.target.closest('[data-gn-resp]');
@@ -643,6 +705,7 @@
     if (a === 'full') { state.full = !state.full; const st = $('gn-stage'); st.classList.toggle('is-full', state.full); t.textContent = state.full ? 'Salir' : 'Ampliar'; setTimeout(() => fit(false), 30); }
     if (a === 'slots') { state.showSlots = !state.showSlots; t.classList.toggle('is-on', state.showSlots); drawGraph(); }
     if (a === 'privacy') openPrivacy();
+    if (a === 'sponsor') openSponsor();
     if (a === 'add') openForm({ parent: t.dataset.parent ? parseInt(t.dataset.parent, 10) : null, side: t.dataset.side });
     if (a === 'edit') openForm({ edit: parseInt(t.dataset.id, 10) });
     if (a === 'move') { state.mode = { type: 'move', id: parseInt(t.dataset.id, 10) }; drawGraph(); }

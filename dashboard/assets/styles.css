@@ -1911,3 +1911,39 @@ body.cel-open { overflow: hidden; }
   .ds-actions .primary, .ds-actions .ds-btn { flex: 1 1 40%; justify-content: center; }
   .ds-bar { flex-wrap: wrap; } .ds-bar input[type="search"] { max-width: none; width: 100%; }
 }
+
+/* ───── Genealogía: quién te firmó ───── */
+.gn-sponsor { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); border-color: var(--accent-border); }
+.gn-sponsor .how-p { margin: var(--space-1) 0 0; max-width: 62ch; }
+.gn-sponsor-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0 0 var(--space-4); font-size: var(--text-sm); color: var(--ink-2); }
+.gn-link { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; font-size: var(--text-xs); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (max-width: 640px) { .gn-sponsor { flex-direction: column; align-items: stretch; } }
+
+/* ───── Recorrido de bienvenida ───── */
+.tour-card { position: fixed; right: var(--space-5); bottom: var(--space-5); z-index: var(--z-modal); width: min(420px, calc(100vw - 2 * var(--space-5))); max-height: calc(100vh - 2 * var(--space-5)); overflow-y: auto; padding: var(--space-5); background: var(--surface-2); border: 1px solid var(--accent-border); border-radius: var(--radius-md, 10px); box-shadow: var(--shadow-lg); animation: tour-in 220ms var(--ease-out, ease-out) both; }
+.tour-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); }
+.tour-kicker { font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+.tour-count { font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-muted); }
+.tour-title { margin: var(--space-2) 0 var(--space-2); font-size: var(--text-xl, 1.35rem); line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+.tour-lead { margin: 0 0 var(--space-3); color: var(--ink-2); font-size: var(--text-sm); }
+.tour-points, .tour-steps { margin: 0 0 var(--space-3); padding: 0; list-style: none; display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-2); counter-reset: tstep; }
+.tour-points li { position: relative; padding-left: 20px; }
+.tour-points li::before { content: ""; position: absolute; left: 2px; top: 0.55em; width: 8px; height: 8px; border-radius: 2px; background: var(--positive-strong); transform: rotate(45deg); }
+.tour-steps li { position: relative; padding-left: 30px; counter-increment: tstep; }
+.tour-steps li::before { content: counter(tstep); position: absolute; left: 0; top: -1px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--accent-border); color: var(--accent); font-family: var(--font-mono); font-size: var(--text-2xs); }
+.tour-points strong, .tour-steps strong { color: var(--ink); font-weight: 600; }
+.tour-note { margin: 0 0 var(--space-3); font-size: var(--text-xs); color: var(--ink-muted); }
+.tour-dots { display: flex; gap: 6px; margin: var(--space-3) 0; }
+.tour-dot { width: 18px; height: 3px; border-radius: 2px; background: var(--border-strong, rgba(255,255,255,0.18)); }
+.tour-dot.is-done { background: var(--positive-strong); }
+.tour-dot.is-on { background: var(--accent); }
+.tour-actions { display: flex; gap: var(--space-3); justify-content: space-between; }
+.tour-actions .primary { flex: 1; }
+.tour-shade { position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); background: rgba(3, 8, 16, 0.38); animation: tour-fade 200ms ease-out both; }
+.nav-item.tour-hl { box-shadow: inset 0 0 0 1px var(--accent); background: rgba(201, 162, 74, 0.1); }
+@keyframes tour-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tour-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (max-width: 720px) {
+  .tour-card { left: 0; right: 0; bottom: 0; width: auto; max-height: 78vh; border-radius: var(--radius-md, 10px) var(--radius-md, 10px) 0 0; padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { .tour-card, .tour-shade { animation: none; } }
