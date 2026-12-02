@@ -44,16 +44,24 @@ const registerLimiter = rateLimit({
 
 // PÚBLICO — usado por la landing
 router.post('/register', registerLimiter, async (req, res) => {
-  const { full_name, email, phone, access_code, bom_date } = req.body || {};
+  let { full_name, email, phone, access_code } = req.body || {};
+  const { bom_date } = req.body || {};
   if (!full_name || !email || !phone || !access_code) {
     return res.status(400).json({ error: 'Todos los campos son obligatorios' });
   }
-  // Solo texto: nombres, correos y teléfonos con etiquetas o símbolos raros no se aceptan (frena la inyección de código en el panel).
   if ([full_name, email, phone, access_code].some((v) => typeof v !== 'string')) return res.status(400).json({ error: 'Datos no válidos' });
-  if (full_name.length > 120 || email.length > 120 || phone.length > 30 || access_code.length > 40) return res.status(400).json({ error: 'Alguno de los datos es demasiado largo' });
-  if (/[<>"`\\{}]/.test(full_name) || /[<>"`\\{}]/.test(phone) || !/^[0-9+()\-.\s]{5,30}$/.test(phone.trim())) {
-    return res.status(400).json({ error: 'Revisa tu nombre y tu teléfono: tienen caracteres no permitidos' });
-  }
+  // Se limpian los caracteres invisibles que el celular agrega al copiar o autocompletar (marcas de dirección, espacios de ancho
+  // cero, saltos de línea…): no se rechaza a nadie por eso, simplemente se quitan.
+  const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+  const tidy = (v) => String(v).normalize('NFKC').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
+  full_name = tidy(full_name); email = tidy(email).replace(/\s+/g, ''); access_code = tidy(access_code);
+  phone = tidy(phone).replace(/[^0-9+()\-.\s]/g, '').trim();   // del teléfono solo se conservan dígitos y los signos de siempre
+  if (full_name.length > 120 || email.length > 120 || access_code.length > 40) return res.status(400).json({ error: 'Alguno de los datos es demasiado largo' });
+  if (!full_name) return res.status(400).json({ error: 'Escribe tu nombre completo' });
+  // Frena la inyección de código en el panel (además de que el panel escapa todo lo que muestra).
+  if (/[<>`{}\\]/.test(full_name)) return res.status(400).json({ error: 'Tu nombre tiene símbolos no permitidos (< > { } `). Quítalos e inténtalo de nuevo.' });
+  const digits = phone.replace(/\D/g, '').length;
+  if (digits < 7 || digits > 15 || phone.length > 30) return res.status(400).json({ error: 'Revisa tu teléfono: escribe solo números (con el código de país si vives fuera de Colombia).' });
   // Un mismo correo no puede registrarse una y otra vez (evita usar el formulario para llenar de correos a otra persona).
   const recent = db.prepare("SELECT COUNT(*) AS c FROM guests WHERE email = ? AND created_at >= datetime('now', '-1 day')").get(email.toLowerCase().trim()).c;
   if (recent >= 3) return res.status(429).json({ error: 'Este correo ya se registró varias veces hoy. Inténtalo mañana.' });
