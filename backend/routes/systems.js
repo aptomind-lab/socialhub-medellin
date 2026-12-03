@@ -19,6 +19,20 @@ router.get('/', requireAuth, (req, res) => {
   });
 });
 
+// Crear un sistema nuevo — solo Líder Supremo. Solo agrega una fila: no toca usuarios, módulos ni eventos existentes.
+router.post('/', requireAuth, requireRole('lider_supremo'), (req, res) => {
+  const b = req.body || {};
+  const nombre = B.cleanName(b.nombre);
+  if (nombre.length < 2) return res.status(400).json({ error: 'Escribe el nombre del sistema (mínimo 2 caracteres)' });
+  const country = b.country === undefined || b.country === '' ? B.DEFAULT_COUNTRY : String(b.country);
+  if (!B.COUNTRIES[country]) return res.status(400).json({ error: 'País no válido' });
+  const dup = db.prepare('SELECT id FROM systems WHERE LOWER(nombre) = LOWER(?)').get(nombre);
+  if (dup) return res.status(409).json({ error: `Ya existe un sistema llamado «${nombre}»` });
+  const info = db.prepare('INSERT INTO systems (nombre, country) VALUES (?, ?)').run(nombre, country);
+  const row = db.prepare('SELECT id, nombre, country, active, created_at FROM systems WHERE id = ?').get(info.lastInsertRowid);
+  res.status(201).json({ ok: true, system: { ...row, user_count: 0, module_count: 0, brand_name: B.cleanName(row.nombre) || B.PLATFORM_NAME } });
+});
+
 // País del sistema (define la hora de sus toques y la moneda de los abonos). El nombre con el que
 // salen sus correos y su QR es el nombre del sistema. Solo Líder Supremo, o el Líder de ese sistema.
 router.patch('/:id', requireAuth, requireRole('lider_supremo', 'system_leader'), (req, res) => {

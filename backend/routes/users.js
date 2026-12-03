@@ -201,7 +201,7 @@ router.post('/', requireAuth, async (req, res) => {
   if (req.user.role === 'lider_supremo') {
     if (role === 'system_leader' && req.body.system_name) {
       const sysName = String(req.body.system_name).trim();
-      let sys = db.prepare('SELECT id FROM systems WHERE nombre = ?').get(sysName);
+      let sys = db.prepare('SELECT id FROM systems WHERE LOWER(nombre) = LOWER(?)').get(sysName);
       if (!sys) {
         const info = db.prepare('INSERT INTO systems (nombre) VALUES (?)').run(sysName);
         sys = { id: info.lastInsertRowid };

@@ -2108,6 +2108,29 @@
   // sin volver a consultar el backend en cada tecla.
   $('users-name-search').addEventListener('input', renderUsersTable);
 
+  // Crear un sistema nuevo (solo Líder Supremo; el servidor también lo exige).
+  $('new-system').addEventListener('click', async () => {
+    if (me.role !== 'lider_supremo') return;
+    let countries = [];
+    try { countries = (await api('/api/systems')).countries || []; } catch (e) { return alert(e.message); }
+    const countryOpts = countries.map((c) => `<option value="${escHtml(c.code)}">${escHtml(c.label)} · ${escHtml(c.currency)}</option>`).join('');
+    openModal('Nuevo sistema', `
+      <div class="field"><label>Nombre del sistema (oficina)</label><input id="ns-name" type="text" maxlength="60" placeholder="Ej. SocialHub Bogotá" /></div>
+      <div class="field"><label>País</label><select id="ns-country">${countryOpts}</select>
+        <p class="hint" style="margin-top:8px;">Define la hora en que se envían los toques y la moneda de los abonos. Los correos y el QR de este sistema salen con su nombre.</p></div>
+      <button class="primary" id="ns-save" style="width:100%;">Crear sistema</button>`);
+    $('ns-save').addEventListener('click', async () => {
+      const btn = $('ns-save');
+      btn.disabled = true;
+      try {
+        const r = await api('/api/systems', { method: 'POST', body: JSON.stringify({ nombre: $('ns-name').value, country: $('ns-country').value }) });
+        closeModal();
+        cachedSystems = [];
+        alert(`✓ Sistema «${r.system.nombre}» creado.\n\nYa puedes crear su Líder de Sistema desde «+ Nuevo usuario» (rol Líder de Sistema, escribiendo este mismo nombre) o asignarlo en cualquier usuario.`);
+      } catch (err) { alert(err.message); btn.disabled = false; }
+    });
+  });
+
   $('new-user').addEventListener('click', async () => {
     if (!cachedModules.length) await loadModules();
     if (!cachedProductiveLeaders.length) await loadCachedUsers();
@@ -3897,6 +3920,7 @@ async function loadEvents() {
       // Botón de desactivación masiva: solo para Líder de Sistema.
       $('deactivate-all-users').hidden = me.role !== 'system_leader';
       $('announce-btn').hidden = me.role !== 'lider_supremo';
+      $('new-system').hidden = me.role !== 'lider_supremo';
 
       // Si el rol no es productive_leader/module_leader/system_leader, quitar la vista de team
       // pero distributor no llega aquí (no tiene login normalmente)
