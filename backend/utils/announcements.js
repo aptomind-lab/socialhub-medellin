@@ -13,6 +13,7 @@ const B = require('./brand');
 const { sendViaResend } = require('./email');
 const S = require('./seguimiento');
 const { firstName } = require('./distribution_messages');
+const D = require('./announcement_design');
 
 const LIMITS = { subject: 150, body: 8000 };
 const GAP_MS = 600;
@@ -138,12 +139,12 @@ function parse(input) {
   return { subject, body };
 }
 async function deliver({ subject, body }, user, replyTo, prefix = '') {
-  const text = renderFor(body, user);
+  const name = firstName(user.full_name) || 'hola';
   const url = unsubUrl(user.id);
   const r = await sendViaResend({
     to: user.email, subject: `${prefix}${renderFor(subject, user)}`, replyTo: replyTo || undefined,
-    html: S.buildHtml(text, { unsubUrl: url, brandName: B.PLATFORM_NAME, footerNote: FOOTER, unsubIntro: 'Si no quieres recibir más comunicados de la plataforma,' }),
-    text: `${text}\n\n—\nSi no quieres recibir más comunicados: ${url}`,
+    html: D.buildBrandedHtml(body, { name, unsubUrl: url, brandName: B.PLATFORM_NAME, footerNote: FOOTER, unsubIntro: 'Si no quieres recibir más comunicados de la plataforma,' }),
+    text: `${D.plainText(body, name)}\n\n—\nSi no quieres recibir más comunicados: ${url}`,
   });
   if (r && r.skipped) throw new Error('El correo no está configurado en el servidor.');
   return (r && r.messageId) || null;

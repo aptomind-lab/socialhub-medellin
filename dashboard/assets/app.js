@@ -1937,6 +1937,8 @@
   async function openAnnounce() {
     openModal('Enviar correo a todos los usuarios', `<form id="announce-form" novalidate>
       <p class="hint">Escríbelo a mano: sale con el nombre y la identidad de la plataforma. Usa <code>{nombre}</code> para poner el primer nombre de cada persona. Cada correo trae un enlace para dejar de recibir comunicados y las respuestas te llegan a ti.</p>
+      <details class="hint"><summary>Cómo darle formato (el correo sale con el diseño de la marca)</summary>
+        <div style="margin-top:6px;line-height:1.7;"><code># Título</code> · <code>## Subtítulo</code> · <code>&gt; destacado</code> · <code>- lista</code> · <code>1. pasos</code> · <code>+ 36 a 1 | explicación del dato</code> · <code>[boton: Texto](https://enlace)</code> · <code>**negrita**</code> · <code>---</code> separador · <code>previa: texto</code> (se ve junto al asunto en la bandeja). Una línea en blanco separa párrafos.</div></details>
       <div class="field"><label for="an-subject">Asunto</label><input id="an-subject" maxlength="150" placeholder="Ej. Novedades en tu plataforma" /></div>
       <div class="field"><label for="an-body">Mensaje</label><textarea id="an-body" rows="8" maxlength="8000" placeholder="Hola {nombre},"></textarea></div>
       <fieldset class="an-roles"><legend>¿A quiénes?</legend><div id="an-roles-list">${ROLE_OPTIONS.map(([k, l]) => `<label class="an-check"><input type="checkbox" class="an-role" value="${k}" checked /><span>${l} <span class="muted" data-an-count="${k}"></span></span></label>`).join('')}</div></fieldset>
