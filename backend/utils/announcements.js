@@ -2,7 +2,8 @@
 // con la identidad de la plataforma (remitente y encabezado «Metanoia»). Reglas:
 //   · Solo el Líder Supremo. Antes de enviar a todos puede mandarse una prueba a su propio correo.
 //   · Destinatarios: usuarios con correo válido (opcionalmente también los desactivados). Se omiten correos repetidos,
-//     rebotes/quejas (seguimiento_bajas) y quienes se dieron de baja de los comunicados.
+//     rebotes/quejas (seguimiento_bajas), correos que ya rebotaron de forma PERMANENTE (la dirección no existe; los rebotes
+//     temporales, como buzón lleno, no se omiten), dominios que no existen (se comprueba al enviar) y quienes se dieron de baja.
 //   · Se envía en segundo plano (≈2 por segundo, límite de Resend) y se retoma si el servidor se reinicia: cada
 //     destinatario queda registrado como pendiente → enviado/fallido/omitido, así nunca se duplica un envío.
 //   · {nombre} se reemplaza por el nombre de cada persona. Cada correo lleva enlace para dejar de recibir comunicados.
@@ -65,11 +66,43 @@ const parseRoles = (raw) => {
   if (bad.length) return { error: 'Hay un rol que no existe.' };
   return { roles: list.length === ROLES.length ? null : list };
 };
+// Correos que rebotaron de forma PERMANENTE en un comunicado (la dirección no existe) y después no han vuelto a recibir uno.
+// Los rebotes temporales (buzón lleno, servidor caído) no cuentan: esa dirección sí existe y se vuelve a intentar.
+// Cambiar el correo de la persona la devuelve a la lista, porque el filtro es por dirección.
+function bouncedEmails() {
+  return new Set(db.prepare(`SELECT DISTINCT lower(s.email) AS e FROM announcement_sends s WHERE s.bounced_at IS NOT NULL AND lower(COALESCE(s.bounce_type, '')) = 'permanent'
+    AND NOT EXISTS (SELECT 1 FROM announcement_sends d WHERE lower(d.email) = lower(s.email) AND d.delivered_at IS NOT NULL AND d.delivered_at > s.bounced_at)`).all().map((r) => r.e));
+}
+
+// ¿El dominio del correo puede recibir correo? Solo dice NO cuando el DNS confirma que no existe (sin MX ni dirección).
+// Ante cualquier duda (DNS caído, tiempo agotado) responde SÍ: nunca se omite un correo real por un fallo de red.
+const dns = require('dns').promises;
+const domainCache = new Map();
+async function domainCanReceive(email) {
+  const domain = String(email).split('@')[1];
+  if (!domain) return false;
+  const hit = domainCache.get(domain);
+  if (hit && Date.now() - hit.at < 6 * 3600 * 1000) return hit.ok;
+  const gone = (e) => e && (e.code === 'ENOTFOUND' || e.code === 'ENODATA');
+  let ok = true;
+  try {
+    const mx = await dns.resolveMx(domain);
+    if (mx.length === 1 && !mx[0].exchange) ok = false; // «MX nulo»: el dominio declara que no recibe correo
+  } catch (e) {
+    if (gone(e)) {
+      const has = (f) => f(domain).then((r) => r.length > 0, (er) => (gone(er) ? false : true));
+      ok = (await has(dns.resolve4)) || (await has(dns.resolve6));
+    }
+  }
+  domainCache.set(domain, { ok, at: Date.now() });
+  return ok;
+}
 function recipients(includeInactive = true, roles = null) {
   const rows = db.prepare(`SELECT id, full_name, email, active, role FROM users WHERE email IS NOT NULL AND email != '' ${includeInactive ? '' : 'AND active = 1'} ORDER BY id`).all();
   const bajas = new Set(db.prepare('SELECT email FROM seguimiento_bajas').all().map((r) => r.email));
   const outs = new Set(db.prepare('SELECT user_id FROM announce_optouts').all().map((r) => r.user_id));
-  const skipped = { invalid: 0, suppressed: 0, optout: 0, duplicate: 0 };
+  const bounced = bouncedEmails();
+  const skipped = { invalid: 0, suppressed: 0, bounced: 0, optout: 0, duplicate: 0 };
   const extra = {}; db.prepare('SELECT user_id, role FROM user_roles').all().forEach((r) => { (extra[r.user_id] = extra[r.user_id] || new Set()).add(r.role); });
   const allRoles = (u) => new Set([u.role, ...(extra[u.id] || [])]);
   const seen = new Set(); const list = [];
@@ -78,6 +111,7 @@ function recipients(includeInactive = true, roles = null) {
     const email = u.email.trim().toLowerCase();
     if (!validEmail(email)) { skipped.invalid += 1; return; }
     if (bajas.has(email)) { skipped.suppressed += 1; return; }
+    if (bounced.has(email)) { skipped.bounced += 1; return; }
     if (outs.has(u.id)) { skipped.optout += 1; return; }
     if (seen.has(email)) { skipped.duplicate += 1; return; }
     seen.add(email); list.push({ ...u, email, roles: [...allRoles(u)] });
@@ -88,7 +122,7 @@ function preview(includeInactive = true, rawRoles = null) {
   const pr = parseRoles(rawRoles);
   const everyone = recipients(includeInactive, null).list; // para mostrar cuántas personas tiene cada rol
   const by_role = Object.fromEntries(ROLES.map((r) => [r, everyone.filter((u) => u.roles.includes(r)).length]));
-  if (pr.error) return { recipients: 0, users: db.prepare('SELECT COUNT(*) AS c FROM users').get().c, skipped: { invalid: 0, suppressed: 0, optout: 0, duplicate: 0 }, by_role, error: pr.error };
+  if (pr.error) return { recipients: 0, users: db.prepare('SELECT COUNT(*) AS c FROM users').get().c, skipped: { invalid: 0, suppressed: 0, bounced: 0, optout: 0, duplicate: 0 }, by_role, error: pr.error };
   const { list, skipped } = recipients(includeInactive, pr.roles);
   return { recipients: list.length, users: db.prepare('SELECT COUNT(*) AS c FROM users').get().c, inactive_included: list.filter((u) => !u.active).length, skipped, by_role };
 }
@@ -148,7 +182,7 @@ async function processSending() {
   try {
     for (const a of db.prepare("SELECT * FROM announcements WHERE status = 'sending'").all()) {
       const reply = a.created_by ? replyOf(a.created_by) : null;
-      const bajas = () => new Set(db.prepare('SELECT email FROM seguimiento_bajas').all().map((r) => r.email));
+      const bajas = () => { const x = new Set(db.prepare('SELECT email FROM seguimiento_bajas').all().map((r) => r.email)); bouncedEmails().forEach((e) => x.add(e)); return x; };
       const mark = db.prepare("UPDATE announcement_sends SET status = ?, error = ?, sent_at = datetime('now') WHERE announcement_id = ? AND user_id = ?");
       for (;;) {
         const pending = db.prepare("SELECT s.user_id, s.email, u.full_name FROM announcement_sends s JOIN users u ON u.id = s.user_id WHERE s.announcement_id = ? AND s.status = 'pending' ORDER BY s.user_id LIMIT 100").all(a.id);
@@ -157,6 +191,7 @@ async function processSending() {
         for (const r of pending) {
           // Quien se dio de baja (o rebotó) mientras se enviaba ya no recibe el correo.
           if (suppressed.has(r.email) || db.prepare('SELECT 1 FROM announce_optouts WHERE user_id = ?').get(r.user_id)) { mark.run('skipped', null, a.id, r.user_id); continue; }
+          if (!(await domainCanReceive(r.email))) { mark.run('skipped', 'El dominio del correo no existe', a.id, r.user_id); continue; }
           try {
             const rid = await deliver(a, { id: r.user_id, full_name: r.full_name, email: r.email }, reply);
             mark.run('sent', null, a.id, r.user_id);
@@ -201,4 +236,4 @@ function totals() {
 // Retoma los que quedaron a medias por un reinicio y revisa cada minuto.
 function startScheduler() { setImmediate(processSending); setInterval(processSending, 60 * 1000); }
 
-module.exports = { LIMITS, TOKENS, ROLES, totals, preview, sendTest, create, list, processSending, startScheduler, verifyUnsub, optOut };
+module.exports = { domainCanReceive, LIMITS, TOKENS, ROLES, totals, preview, sendTest, create, list, processSending, startScheduler, verifyUnsub, optOut };

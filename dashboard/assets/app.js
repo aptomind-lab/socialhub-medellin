@@ -1957,8 +1957,8 @@
       announceCount = p.recipients;
       Object.entries(p.by_role || {}).forEach(([k, n]) => { const el = document.querySelector(`[data-an-count="${k}"]`); if (el) el.textContent = `(${n})`; });
       if (p.error) { el.textContent = p.error; return; }
-      const sk = p.skipped; const skipped = sk.invalid + sk.suppressed + sk.optout + sk.duplicate;
-      el.innerHTML = `Se enviará a <strong>${escHtml(p.recipients)}</strong> de ${escHtml(p.users)} usuarios${skipped ? ` <span class="muted">(se omiten ${skipped}: sin correo válido, repetidos, rebotados o dados de baja)</span>` : ''}.`;
+      const sk = p.skipped; const bounced = sk.bounced || 0; const skipped = sk.invalid + sk.suppressed + bounced + sk.optout + sk.duplicate;
+      el.innerHTML = `Se enviará a <strong>${escHtml(p.recipients)}</strong> de ${escHtml(p.users)} usuarios${skipped ? ` <span class="muted">(se omiten ${skipped}: sin correo válido, repetidos, rebotados o dados de baja${bounced ? ` · ${bounced} con correo que no existe (rebote permanente)` : ''})</span>` : ''}.`;
     } catch (e) { el.textContent = 'No se pudo calcular los destinatarios.'; }
   }
   function announceBody() { return { subject: $('an-subject').value, body: $('an-body').value, include_inactive: $('an-inactive').checked, roles: announceRoles() }; }
