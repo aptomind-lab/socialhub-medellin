@@ -407,6 +407,59 @@ router.get('/suppressed', ...supremo, (req, res) => {
   `).all().map((r) => ({ ...r, reason: r.reason || 'baja', at_local: S.utcToColombiaLocal(r.created_at, tzOf(req.user)) }));
   res.json({ suppressed: rows });
 });
+// Importar rebotes (p. ej. el CSV de Emails → filtro «Bounced» de Resend) a la lista de suprimidos, para no volver a escribirles.
+// Solo AGREGA a la lista; no borra nada. Se salta lo que no debe suprimirse:
+//   · rebotes que nuestro propio registro marca como temporales (la dirección existe),
+//   · direcciones que después del rebote sí recibieron un correo (ya funcionan).
+// Con dry_run:true solo cuenta, para confirmar antes de aplicar.
+router.post('/suppressed/import', ...supremo, (req, res) => {
+  const b = req.body || {};
+  const items = Array.isArray(b.items) ? b.items : [];
+  if (!items.length) return res.status(400).json({ error: 'No hay correos para importar.' });
+  if (items.length > 3000) return res.status(400).json({ error: 'Máximo 3.000 correos por importación.' });
+  const RE = /^[^\s@,;<>()[\]\\"]+@[^\s@,;<>()[\]\\"]+\.[^\s@,;<>()[\]\\".]{2,}$/;
+  const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
+  const day = (v) => (/^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 19).replace('T', ' ') : null);
+
+  const seen = new Map(); // email → fecha del rebote más reciente
+  let invalid = 0;
+  items.forEach((it) => {
+    const e = norm(it && typeof it === 'object' ? it.email : it);
+    if (!RE.test(e) || e.length > 254) { invalid += 1; return; }
+    const at = day(it && it.at);
+    if (!seen.has(e) || (at && at > (seen.get(e) || ''))) seen.set(e, at);
+  });
+
+  const already = new Set(db.prepare('SELECT email FROM seguimiento_bajas').all().map((r) => r.email));
+  // Tipo de rebote según los avisos que ya recibimos de Resend: si ninguno fue permanente, es temporal.
+  const kinds = new Map();
+  db.prepare("SELECT lower(email) AS email, detail FROM seguimiento_eventos WHERE type = 'email.bounced' AND email IS NOT NULL").all().forEach((r) => {
+    let t = ''; try { t = String((JSON.parse(r.detail || '{}') || {}).type || '').toLowerCase(); } catch (e) { /* sin detalle */ }
+    const k = kinds.get(r.email) || { permanent: false, any: false };
+    k.any = true; if (t === 'permanent') k.permanent = true; kinds.set(r.email, k);
+  });
+  const deliveredAfter = (email, at) => {
+    if (!at) return false;
+    const q1 = db.prepare('SELECT 1 FROM announcement_sends WHERE lower(email) = ? AND delivered_at IS NOT NULL AND delivered_at > ? LIMIT 1').get(email, at);
+    const q2 = db.prepare('SELECT 1 FROM seguimiento_envios WHERE lower(email) = ? AND delivered_at IS NOT NULL AND delivered_at > ? LIMIT 1').get(email, at);
+    return !!(q1 || q2);
+  };
+
+  const toAdd = []; const out = { total: seen.size, invalid, already: 0, temporal: 0, delivered_after: 0 };
+  seen.forEach((at, email) => {
+    if (already.has(email)) { out.already += 1; return; }
+    const k = kinds.get(email);
+    if (k && k.any && !k.permanent) { out.temporal += 1; return; }
+    if (deliveredAfter(email, at)) { out.delivered_after += 1; return; }
+    toAdd.push(email);
+  });
+  out.to_suppress = toAdd.length;
+  if (b.dry_run === true) return res.json({ ok: true, dry_run: true, ...out });
+
+  const ins = db.prepare("INSERT OR IGNORE INTO seguimiento_bajas (email, reason) VALUES (?, 'rebote')");
+  db.transaction(() => toAdd.forEach((e) => ins.run(e)))();
+  res.json({ ok: true, dry_run: false, ...out, imported: toAdd.length });
+});
 router.delete('/suppressed/:email', ...supremo, (req, res) => {
   const r = db.prepare('DELETE FROM seguimiento_bajas WHERE email = ?').run(String(req.params.email).toLowerCase());
   if (!r.changes) return res.status(404).json({ error: 'Ese correo no está suprimido' });

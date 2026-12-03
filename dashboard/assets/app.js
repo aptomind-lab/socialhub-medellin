@@ -2888,6 +2888,43 @@
       </tr>`).join('') : '<tr><td colspan="5" class="muted">Ningún correo suprimido.</td></tr>';
     } catch (err) { $('seg-supp-tbody').innerHTML = `<tr><td colspan="5" class="muted">${segEsc(err.message)}</td></tr>`; }
   }
+  // Importar rebotes desde el CSV de Resend (Emails → estado «Bounced» → descargar). El archivo se lee aquí en tu navegador:
+  // solo se envían los correos rebotados y la fecha, y el servidor decide cuáles se suprimen.
+  function parseCsv(text) {
+    const rows = []; let row = []; let cell = ''; let q = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i += 1; } else q = false; } else cell += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else if (c !== '\r') cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+  $('seg-supp-import').addEventListener('click', () => $('seg-supp-file').click());
+  $('seg-supp-file').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const rows = parseCsv(await file.text()).filter((r) => r.length > 1);
+      const head = (rows.shift() || []).map((h) => h.trim().toLowerCase());
+      const iTo = head.indexOf('to'); const iEv = head.indexOf('last_event'); const iAt = head.indexOf('created_at');
+      if (iTo < 0) return alert('Este archivo no tiene la columna «to». Descarga el CSV desde Resend → Emails (filtro Bounced).');
+      const items = rows.filter((r) => iEv < 0 || String(r[iEv] || '').trim().toLowerCase() === 'bounced')
+        .map((r) => ({ email: r[iTo], at: iAt >= 0 ? String(r[iAt] || '').trim() : null })).filter((x) => x.email);
+      if (!items.length) return alert('No encontré correos rebotados en ese archivo.');
+      const post = (dry) => api('/api/seguimiento/suppressed/import', { method: 'POST', body: JSON.stringify({ items, dry_run: dry }) });
+      const p = await post(true);
+      if (!p.to_suppress) return alert(`No hay nada nuevo que suprimir.\n\nDirecciones en el archivo: ${p.total}\nYa suprimidas: ${p.already}\nRebote temporal (no se suprimen): ${p.temporal}\nYa funcionan después del rebote: ${p.delivered_after}\nNo válidas: ${p.invalid}`);
+      if (!confirm(`Se dejarán de enviar correos (toques, comunicados, QR y Distribución) a ${p.to_suppress} direcciones que rebotaron.\n\nDirecciones en el archivo: ${p.total}\nYa suprimidas: ${p.already}\nRebote temporal (se conservan): ${p.temporal}\nYa funcionan después del rebote (se conservan): ${p.delivered_after}\nNo válidas: ${p.invalid}\n\nNo se borra ningún dato. Puedes reactivar cualquiera desde esta lista. ¿Aplicar?`)) return;
+      const r = await post(false);
+      alert(`Listo: ${r.imported} direcciones suprimidas.`);
+      loadSegSuppressed();
+    } catch (err) { alert(err.message); }
+  });
   $('seg-supp-tbody').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-reactivate]');
     if (!b) return;

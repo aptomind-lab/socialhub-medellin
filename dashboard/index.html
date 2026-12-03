@@ -737,7 +737,12 @@
 
         <!-- Correos suprimidos: solo Líder Supremo -->
         <article class="panel" id="seg-supp-panel" hidden>
-          <header class="panel-head"><h3>Correos que no reciben toques</h3></header>
+          <header class="panel-head"><h3>Correos que no reciben toques</h3>
+            <div class="inline-flex-gap">
+              <button id="seg-supp-import" class="ghost-btn" type="button">Importar rebotes (CSV de Resend)</button>
+              <input id="seg-supp-file" type="file" accept=".csv,text/csv" hidden />
+            </div>
+          </header>
           <p class="hint" style="margin-top:0;">Se suprimen solos cuando alguien se da de baja, el correo rebota de forma definitiva o marca el correo como spam. Reactiva uno solo si confirmaste que es válido o la persona lo pidió.</p>
           <div class="table-wrap"><table class="table">
             <thead><tr><th>Correo</th><th>Book</th><th>Motivo</th><th>Fecha</th><th></th></tr></thead>
