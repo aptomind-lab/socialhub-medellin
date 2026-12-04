@@ -1902,7 +1902,7 @@
     cachedProductiveLeaders = data.users.filter(isMesaOwner);
     cachedUsersList = data.users;
     renderUsersTable();
-    if (me.role === 'lider_supremo') { renderUserStats($('users-stats')); loadAnnouncements(); }
+    if (me.role === 'lider_supremo') { renderUserStats($('users-stats')); loadAnnouncements(); loadBackups(); }
   }
 
   // ============ Líder Supremo: cifras de usuarios y correo a todos ============
@@ -1936,6 +1936,30 @@
         ${k('Rebotados', 'No llegaron (correo inválido)', t.bounced, t.sent ? `${escHtml(t.bounced_pct)}% de los enviados${t.complained ? ` · ${escHtml(t.complained)} como spam` : ''}` : '—')}
       </div>${t.sent && !t.tracking ? '<p class="hint stats-note">Entregados, abiertos y rebotados aparecen cuando el servicio de correo avisa a la plataforma (webhook de Resend). Aún no ha llegado ningún aviso.</p>' : '<p class="hint stats-note">Las aperturas son aproximadas: algunos programas de correo las ocultan o las cuentan sin que la persona abra el mensaje.</p>'}`;
   }
+
+  // ─── Copias de seguridad (solo Líder Supremo) ───
+  const fmtUtc = (v) => { if (!v) return '—'; const d = new Date(`${String(v).replace(' ', 'T')}Z`); return Number.isNaN(d.getTime()) ? v : d.toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace('.', ''); };
+  const fmtSize = (b) => (b == null ? '—' : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  function renderBackups(d) {
+    $('backup-panel').hidden = false;
+    const stale = !d.last_ok_at || (Date.now() - new Date(`${String(d.last_ok_at).replace(' ', 'T')}Z`).getTime()) > 36 * 3600 * 1000;
+    const remote = d.remote_ready
+      ? `<span class="tag green">Activa</span> Cada copia se guarda cifrada fuera del servidor. Última: ${escHtml(fmtUtc(d.last_remote_at))}.`
+      : `<span class="tag gold">Falta configurar</span> Hoy las copias solo quedan en el servidor. Para guardarlas fuera, agrega en Railway: ${d.remote_missing.map((k) => `<code>${escHtml(k)}</code>`).join(', ')}.`;
+    const st = { ok: '<span class="tag green">Lista</span>', partial: '<span class="tag gold">Solo local</span>', failed: '<span class="tag red">Falló</span>', running: '<span class="tag gray">En curso…</span>' };
+    $('backup-body').innerHTML = `<p class="hint" style="margin-top:0;">Todos los días (después de las ${escHtml(d.hour_utc)}:00 UTC) se hace una copia completa de la base: usuarios, pagos, clientes, genealogía. Se guardan las últimas ${escHtml(d.keep_local)} en el servidor.</p>
+      <p style="font-size:14px;">${stale ? '<span class="tag red">Atención</span> No hay una copia exitosa en las últimas 36 horas.' : `<span class="tag green">Al día</span> Última copia: <strong>${escHtml(fmtUtc(d.last_ok_at))}</strong> · ${escHtml(d.local_count)} en el servidor.`}</p>
+      <p style="font-size:14px;">Copia fuera del servidor: ${remote}</p>
+      ${d.runs.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Fecha</th><th>Tipo</th><th>Estado</th><th>Tamaño</th><th>Usuarios</th><th>Fuera del servidor</th></tr></thead><tbody>${d.runs.map((r) => `<tr><td>${escHtml(fmtUtc(r.started_at))}</td><td>${r.trigger === 'manual' ? 'Manual' : 'Diaria'}</td><td>${st[r.status] || escHtml(r.status)}${r.error ? `<div class="muted" style="font-size:12px;">${escHtml(r.error)}</div>` : ''}</td><td>${escHtml(fmtSize(r.size_bytes))}</td><td>${escHtml(r.users ?? '—')}</td><td>${r.remote ? 'Sí' : (r.remote_error ? `<span class="muted" title="${escHtml(r.remote_error)}">No se pudo subir</span>` : '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Aún no hay copias: la primera se hace sola en el próximo horario, o usa «Hacer una copia ahora».</p>'}`;
+  }
+  async function loadBackups() { try { renderBackups(await api('/api/backups')); } catch (e) { /* silencioso */ } }
+  document.addEventListener('click', async (e) => {
+    if (e.target.id !== 'backup-run') return;
+    const b = e.target; b.disabled = true; const t = b.textContent; b.textContent = 'Haciendo la copia…';
+    try { const r = await api('/api/backups/run', { method: 'POST' }); renderBackups(r); alert(r.run.status === 'failed' ? `La copia falló: ${r.run.error || ''}` : `Copia lista (${fmtSize(r.run.size_bytes)}, ${r.run.users} usuarios)${r.run.remote ? ' y guardada fuera del servidor.' : (r.run.remote_error ? '. No se pudo subir fuera del servidor: revisa la configuración.' : '. Quedó en el servidor.')}`); }
+    catch (err) { alert(err.message); }
+    b.disabled = false; b.textContent = t;
+  });
 
   let announceTimer = null;
   async function loadAnnouncements() {

@@ -85,6 +85,7 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/distribution', require('./routes/distribution'));
 app.use('/api/tour', require('./routes/tour'));
 app.use('/api/announcements', require('./routes/announcements'));
+app.use('/api/backups', require('./routes/backups'));
 require('./utils/usage').backfillOnce();
 
 app.get('/g/:token', security.publicLimiter, (req, res) => {
@@ -168,6 +169,10 @@ catch (e) { console.error('[comunicados] no pudo iniciar el envío:', e.message)
 // Distribución: envía por correo los toques del protocolo (día 1, 3, 7, 14, 21 y 28) de los clientes con correo.
 try { require('./utils/distribution_mail').startScheduler(); }
 catch (e) { console.error('[distribución] no pudo iniciar el envío de correos:', e.message); }
+
+// Copia de seguridad diaria de la base (local + cifrada fuera del servidor si está configurada).
+try { require('./utils/backup').startScheduler(); }
+catch (e) { console.error('[copia] no pudo iniciar la copia diaria:', e.message); }
 
 // Juego: recordatorios de racha, avisos de liga y cierre semanal de ligas.
 try { require('./utils/gam_push').startScheduler(); }

@@ -16,6 +16,10 @@ npm-debug.log*
 *.db-wal
 backend/db/*.db*
 pipeline.db
+# Copias de seguridad locales (contienen datos personales)
+backups/
+*.db.gz
+*.db.gz.enc
 
 # OS
 .DS_Store
