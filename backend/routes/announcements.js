@@ -30,10 +30,26 @@ router.post('/baja/:uid/:sig', express.urlencoded({ extended: false }), (req, re
   page(res, 'Listo', `No recibirás más comunicados de ${B.PLATFORM_NAME} por correo.`);
 });
 
-// ───────────── Solo Líder Supremo ─────────────
-router.use(requireAuth, requireRole('lider_supremo'));
 const sendLimiter = rateLimit({ windowMs: 60 * 1000, max: 6, message: { error: 'Demasiados envíos seguidos, espera un momento' } });
 const fail = (res, r) => res.status(r.status || 400).json({ error: r.error, detail: r.detail });
+
+// ───────────── Líder de Sistema: correos a los usuarios de SU sistema ─────────────
+// El sistema siempre sale del usuario que inicia sesión: nunca del cuerpo de la petición.
+const systemLeader = [requireAuth, requireRole('system_leader'), (req, res, next) => (req.user.system_id ? next() : res.status(409).json({ error: 'Tu usuario no tiene un sistema asignado.' }))];
+const scopeOf = (req) => ({ systemId: req.user.system_id, audience: A.AUDIENCES[(req.body && req.body.audience) || req.query.audience] ? ((req.body && req.body.audience) || req.query.audience) : 'all' });
+router.get('/system', ...systemLeader, (req, res) => {
+  const sys = req.user.system_id;
+  res.json({
+    announcements: A.list(30, sys), totals: A.totals(sys), limits: A.LIMITS, roles: A.SYSTEM_ROLES, audiences: A.AUDIENCES, tokens: A.SYSTEM_TOKENS,
+    daily_cap: A.SYSTEM_DAILY_CAP, sent_today: A.sentToday(sys), system_name: B.brandOfSystem(sys).name,
+  });
+});
+router.get('/system/preview', ...systemLeader, (req, res) => res.json(A.systemPreview(req.user.system_id, req.query.audience, req.query.roles)));
+router.post('/system/test', ...systemLeader, sendLimiter, async (req, res) => { const r = await A.sendTest(req.user, req.body, scopeOf(req)); return r.error ? fail(res, r) : res.json(r); });
+router.post('/system', ...systemLeader, sendLimiter, (req, res) => { const r = A.create(req.user, req.body, scopeOf(req)); return r.error ? fail(res, r) : res.status(201).json(r); });
+
+// ───────────── Solo Líder Supremo ─────────────
+router.use(requireAuth, requireRole('lider_supremo'));
 
 router.get('/', (req, res) => res.json({ announcements: A.list(), totals: A.totals(), limits: A.LIMITS, roles: A.ROLES }));
 router.get('/preview', (req, res) => res.json(A.preview(req.query.include_inactive !== '0', req.query.roles)));

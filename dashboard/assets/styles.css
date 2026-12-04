@@ -2243,3 +2243,7 @@ body.cel-open { overflow: hidden; }
 }
 /* El escáner va sobre la cámara (negro): su texto sigue claro. */
 :root[data-theme="light"] .scan-hint { color: #F5EFE2; }
+
+/* Seguimiento · Correos a tu sistema (sysmail.js) */
+.sm-tpl { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); font-size: var(--text-sm); }
+.sm-tpl .ghost-btn { padding: var(--space-2) var(--space-3); font-size: var(--text-xs); }

@@ -1945,7 +1945,7 @@
       renderMailStats(d.totals);
       $('announce-panel').hidden = !d.announcements.length;
       $('announce-list').innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Asunto</th><th>Para</th><th>Fecha</th><th>Estado</th><th>Enviados</th><th>Entregados</th><th>Abiertos</th><th>Rebotados</th><th>Fallidos</th></tr></thead><tbody>${d.announcements.map((a) => `<tr>
-        <td>${escHtml(a.subject)}</td><td>${a.roles ? a.roles.split(',').map((r) => (ROLE_OPTIONS.find((o) => o[0] === r) || [r, r])[1]).join(', ') : 'Todos'}</td><td>${escHtml(String(a.created_at).slice(0, 16))}</td>
+        <td>${escHtml(a.subject)}</td><td>${a.system_id ? `<span class="tag gray">Sistema</span> ${escHtml(a.system_name || '')}<div class="muted" style="font-size:12px;">${escHtml(a.created_by_name || '')}</div>` : (a.roles ? a.roles.split(',').map((r) => (ROLE_OPTIONS.find((o) => o[0] === r) || [r, r])[1]).join(', ') : 'Todos')}</td><td>${escHtml(String(a.created_at).slice(0, 16))}</td>
         <td>${a.status === 'sending' ? '<span class="tag gold">Enviando…</span>' : '<span class="tag green">Terminado</span>'}</td>
         <td>${escHtml(a.sent)} de ${escHtml(a.total)}${a.skipped ? ` <span class="muted">(${escHtml(a.skipped)} omitidos)</span>` : ''}</td><td>${escHtml(a.delivered)}</td><td>${escHtml(a.opened)}</td><td>${escHtml(a.bounced || '—')}</td><td>${escHtml(a.failed || '—')}</td></tr>`).join('')}</tbody></table></div>`;
       if (d.announcements.some((a) => a.status === 'sending') && document.querySelector('.view.active[data-view="users"]')) announceTimer = setTimeout(loadAnnouncements, 4000);
@@ -2870,6 +2870,9 @@
       }).join('') : '<tr><td colspan="7" class="muted">Aún no hay toques. Crea el primero con "+ Nuevo toque".</td></tr>';
     } catch (err) { handleErr(err); }
     loadSegProblems();
+    // Correos a todo el sistema: solo Líder de Sistema (sysmail.js).
+    $('sysmail-panel').hidden = me.role !== 'system_leader';
+    if (me.role === 'system_leader' && window.MXSysmail) window.MXSysmail.load();
     // Resultados de la prueba A/B y correos suprimidos: solo Líder Supremo.
     const isSupremo = me.role === 'lider_supremo';
     $('seg-ab-panel').hidden = !isSupremo;

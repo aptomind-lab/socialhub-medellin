@@ -177,6 +177,25 @@ function reconcile(systemId, now = new Date()) {
   })();
 }
 
+// Estado de la membresía de cada miembro en el mes abierto (mismas reglas que el resumen):
+//   paid = pagó · pending = debe pagar y no ha pagado · grace = mes de gracia · exempt = tarifa 0.
+// Sin tarifas configuradas, «activo = pagó» (así lo maneja el Líder de Sistema) y no hay monto.
+function membershipStatus(systemId, now = new Date()) {
+  const s = getSettings(systemId);
+  const configured = isConfigured(s);
+  const period = openPeriod(systemId, now);
+  const out = new Map();
+  membersOf(systemId).forEach((u) => {
+    if (!configured) { out.set(u.id, { status: u.active ? 'paid' : 'pending', price: null }); return; }
+    const { price } = tierFor(u, s);
+    const exempt = !(price > 0);
+    const grace = !exempt && isGrace(u, systemId, period);
+    const paid = !!paymentOf(u.id, period) || (!exempt && !grace && !!u.active);
+    out.set(u.id, { status: exempt ? 'exempt' : paid ? 'paid' : grace ? 'grace' : 'pending', price: exempt ? 0 : price });
+  });
+  return { configured, period, members: out };
+}
+
 // El Líder de Sistema marca que alguien pagó (también sirve para un miembro en gracia que quiere pagar antes).
 function markPaid(systemId, userId, now = new Date()) {
   const s = getSettings(systemId);
@@ -431,7 +450,7 @@ function closePeriod(systemId, actorId, now = new Date()) {
 module.exports = {
   TIERS, TIER_LABEL, CATEGORIES, CLOSE_FROM_DAY,
   getSettings, isConfigured, ticketPriceOf, saveSettings, periodInfo, openPeriod, calendarPeriod, nextPeriod, prevPeriod,
-  membersOf, tierFor, reconcile, markPaid, isGrace, onActiveChanged,
+  membersOf, tierFor, reconcile, markPaid, isGrace, onActiveChanged, membershipStatus,
   ticketsOf, expensesOf, expensesFor, addExpense, updateExpense, removeExpense,
   summarize, closePeriod,
 };
