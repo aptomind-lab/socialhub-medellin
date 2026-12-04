@@ -22,15 +22,23 @@ function decrypt(buf, passphrase) {
   const crypto = require('crypto');
   if (!buf.subarray(0, 4).equals(Buffer.from('SHB1'))) throw new Error('El archivo no es una copia cifrada de la plataforma.');
   const salt = buf.subarray(4, 20); const iv = buf.subarray(20, 32);
-  const d = crypto.createDecipheriv('aes-256-gcm', crypto.scryptSync(String(passphrase), salt, 32), iv);
-  d.setAuthTag(buf.subarray(buf.length - 16));
-  return Buffer.concat([d.update(buf.subarray(32, buf.length - 16)), d.final()]);
+  const tryKey = (k) => {
+    const d = crypto.createDecipheriv('aes-256-gcm', crypto.scryptSync(k, salt, 32), iv);
+    d.setAuthTag(buf.subarray(buf.length - 16));
+    return Buffer.concat([d.update(buf.subarray(32, buf.length - 16)), d.final()]);
+  };
+  // Copias anteriores pudieron cifrarse con un salto de línea al final de la frase (pegada así en Railway): se prueban ambas formas.
+  const p = String(passphrase).trim();
+  let last;
+  for (const k of new Set([String(passphrase), p, `${p}\n`, `${p}\r\n`])) { try { return tryKey(k); } catch (e) { last = e; } }
+  throw last;
 }
 
 function main() {
   const [src, out] = process.argv.slice(2);
   if (!src || !out) { console.error('Uso: node backend/scripts/restore-backup.js <copia> <salida.db>'); process.exit(1); }
   if (fs.existsSync(out)) { console.error(`Ya existe ${out}. Elige otro nombre: este script nunca sobrescribe una base.`); process.exit(1); }
+  if (!fs.existsSync(src)) { console.error(`No se encontró el archivo ${src}. Revisa el nombre (al descargar de Cloudflare las «/» se vuelven «_»).`); process.exit(1); }
   let buf = fs.readFileSync(src);
   if (src.endsWith('.enc')) {
     if (!process.env.BACKUP_ENCRYPTION_KEY) { console.error('Esta copia está cifrada: define BACKUP_ENCRYPTION_KEY con la misma frase que usa el servidor.'); process.exit(1); }

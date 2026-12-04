@@ -44,7 +44,8 @@ const stamp = (d = new Date()) => d.toISOString().replace(/[:]/g, '-').replace(/
 
 function remoteConfig() {
   const e = process.env;
-  const cfg = { endpoint: e.BACKUP_S3_ENDPOINT, bucket: e.BACKUP_S3_BUCKET, accessKeyId: e.BACKUP_S3_ACCESS_KEY_ID, secretAccessKey: e.BACKUP_S3_SECRET_ACCESS_KEY, region: e.BACKUP_S3_REGION || 'auto', key: e.BACKUP_ENCRYPTION_KEY };
+  const t = (v) => (typeof v === 'string' ? v.trim() : v) || undefined; // un espacio o salto de línea al pegar en Railway no debe cambiar la llave
+  const cfg = { endpoint: t(e.BACKUP_S3_ENDPOINT), bucket: t(e.BACKUP_S3_BUCKET), accessKeyId: t(e.BACKUP_S3_ACCESS_KEY_ID), secretAccessKey: t(e.BACKUP_S3_SECRET_ACCESS_KEY), region: t(e.BACKUP_S3_REGION) || 'auto', key: t(e.BACKUP_ENCRYPTION_KEY) };
   const missing = ['endpoint', 'bucket', 'accessKeyId', 'secretAccessKey', 'key'].filter((k) => !cfg[k]);
   return { ...cfg, ready: missing.length === 0, missing };
 }
@@ -57,13 +58,20 @@ function encrypt(buf, passphrase) {
   const body = Buffer.concat([c.update(buf), c.final()]);
   return Buffer.concat([MAGIC, salt, iv, body, c.getAuthTag()]);
 }
-function decrypt(buf, passphrase) {
-  if (!buf.subarray(0, 4).equals(MAGIC)) throw new Error('El archivo no es una copia cifrada de la plataforma.');
+function decryptWith(buf, passphrase) {
   const salt = buf.subarray(4, 20); const iv = buf.subarray(20, 32);
   const tag = buf.subarray(buf.length - 16); const body = buf.subarray(32, buf.length - 16);
   const d = crypto.createDecipheriv('aes-256-gcm', crypto.scryptSync(String(passphrase), salt, 32), iv);
   d.setAuthTag(tag);
   return Buffer.concat([d.update(body), d.final()]); // falla si la llave es otra o el archivo se alteró
+}
+// Las copias hechas antes de limpiar la frase pudieron cifrarse con un salto de línea al final: se prueban ambas formas.
+const keyVariants = (p) => [...new Set([String(p), String(p).trim(), `${String(p).trim()}\n`, `${String(p).trim()}\r\n`])];
+function decrypt(buf, passphrase) {
+  if (!buf.subarray(0, 4).equals(MAGIC)) throw new Error('El archivo no es una copia cifrada de la plataforma.');
+  let last;
+  for (const k of keyVariants(passphrase)) { try { return decryptWith(buf, k); } catch (e) { last = e; } }
+  throw last;
 }
 
 async function upload(cfg, keyName, body) {
