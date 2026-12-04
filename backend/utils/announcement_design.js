@@ -85,12 +85,15 @@ function blockHtml(b, name) {
   }
 }
 
-// Logotipo «metanoia»: la i sin punto con un rombo dorado encima (como en la plataforma). Es texto, no imagen,
-// así se ve igual aunque el programa de correo bloquee las imágenes.
+// Logotipo «metanoia»: la i sin punto, con un rombo dorado encima (como en la plataforma). Es HTML, no imagen, así se ve
+// igual aunque el programa de correo bloquee las imágenes. La «ı» es una barra dibujada con una celda (no el carácter ı):
+// en el iPhone ese carácter lo dibuja otra tipografía y sale más alta y desalineada.
 const WORDMARK_FONT = `font-family:${FONT};font-size:38px;line-height:38px;font-weight:700;letter-spacing:-1.6px;color:${IVORY};`;
+const BAR = `<table cellpadding="0" cellspacing="0" role="presentation"><tr><td width="6" height="20" bgcolor="${IVORY}" style="width:6px;height:20px;background:${IVORY};font-size:1px;line-height:1px;">&nbsp;</td></tr></table>`;
+const GAP = (h) => `<tr><td height="${h}" style="height:${h}px;font-size:1px;line-height:${h}px;">&nbsp;</td></tr>`;
 const WORDMARK = `<table cellpadding="0" cellspacing="0" role="presentation" aria-label="metanoia"><tr>
 <td valign="bottom" style="${WORDMARK_FONT}">metano</td>
-<td valign="bottom" align="center"><table cellpadding="0" cellspacing="0" role="presentation"><tr><td align="center" height="10" style="height:10px;font-size:10px;line-height:10px;color:${GOLD};">&#9670;</td></tr><tr><td align="center" style="font-family:${FONT};font-size:38px;line-height:14px;font-weight:700;letter-spacing:-1.6px;color:${IVORY};padding-bottom:12px;">&#305;</td></tr></table></td>
+<td valign="bottom" align="center" style="padding:0 2px;"><table cellpadding="0" cellspacing="0" role="presentation"><tr><td align="center" height="10" style="height:10px;font-size:10px;line-height:10px;color:${GOLD};">&#9670;</td></tr>${GAP(1)}<tr><td align="center">${BAR}</td></tr>${GAP(5)}</table></td>
 <td valign="bottom" style="${WORDMARK_FONT}">a</td></tr></table>`;
 
 function buildBrandedHtml(body, { name = 'hola', unsubUrl, footerNote = '', unsubIntro = '', brandName = 'Metanoia' } = {}) {
