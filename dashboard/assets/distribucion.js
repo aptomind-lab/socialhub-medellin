@@ -11,7 +11,8 @@
 
   const TABS = [['hoy', 'Hoy'], ['clientes', 'Clientes'], ['mensajes', 'Mis mensajes'], ['equipo', 'Equipo'], ['proyeccion', 'Proyección'], ['catalogo', 'Catálogo']];
   const CALLING = { CO: '57', MX: '52', US: '1', CA: '1' };
-  const state = { tplOpen: null, tplField: null, tpl: null, tab: 'hoy', today: null, customers: null, q: '', overview: null, proj: null, rates: { ideal: null, baseline: null }, catalog: null, openCustomer: null };
+  const state = { tplOpen: null, tplField: null, tpl: null, tab: 'hoy', today: null, customers: null, q: '', overview: null, proj: null, rates: { ideal: null, baseline: null }, catalog: null, openCustomer: null, scope: 'mine', sys: '', systems: null, all: null };
+  const isSupreme = () => { const me = MX.me && MX.me(); return !!me && me.role === 'lider_supremo'; };
 
   const fmtDate = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '') : '—');
   const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -32,7 +33,13 @@
     const body = $('ds-body'); body.innerHTML = '<p class="muted">Cargando…</p>';
     try {
       if (tab === 'hoy') { state.today = await MX.api('/api/distribution/today'); body.innerHTML = viewToday(state.today); }
-      if (tab === 'clientes') { state.customers = (await MX.api(`/api/distribution/customers?q=${encodeURIComponent(state.q)}`)).customers; body.innerHTML = viewCustomers(); }
+      if (tab === 'clientes') {
+        if (state.scope === 'all' && isSupreme()) {
+          if (!state.systems) { try { state.systems = (await MX.api('/api/systems')).systems || []; } catch (err) { state.systems = []; } }
+          state.all = await MX.api(`/api/distribution/customers?scope=all&q=${encodeURIComponent(state.q)}${state.sys ? `&system_id=${encodeURIComponent(state.sys)}` : ''}`);
+          body.innerHTML = viewAllCustomers();
+        } else { state.customers = (await MX.api(`/api/distribution/customers?q=${encodeURIComponent(state.q)}`)).customers; body.innerHTML = viewCustomers(); }
+      }
       if (tab === 'mensajes') { state.tpl = await MX.api('/api/distribution/templates'); body.innerHTML = viewTemplates(state.tpl); }
       if (tab === 'equipo') { state.overview = await MX.api('/api/distribution/overview'); body.innerHTML = viewTeam(state.overview); }
       if (tab === 'proyeccion') { await loadProjection(); }
@@ -76,15 +83,49 @@
   }
 
   // ───────────── Clientes ─────────────
+  // Solo el Líder Supremo: cambiar entre sus clientes y todos los de la plataforma.
+  const scopeBar = () => (isSupreme() ? `<div class="ds-scope" role="tablist" aria-label="Qué clientes ver"><button type="button" class="seg-btn${state.scope === 'mine' ? ' on' : ''}" data-ds="scope" data-scope="mine" role="tab" aria-selected="${state.scope === 'mine'}">Mis clientes</button><button type="button" class="seg-btn${state.scope === 'all' ? ' on' : ''}" data-ds="scope" data-scope="all" role="tab" aria-selected="${state.scope === 'all'}">Todos los clientes</button></div>` : '');
   function viewCustomers() {
     const list = state.customers;
-    return `<div class="ds-bar"><input type="search" id="ds-q" placeholder="Buscar por nombre o teléfono" value="${esc(state.q)}" autocomplete="off" /><button type="button" class="primary" data-ds="new-customer">Agregar cliente</button></div>
+    return `${scopeBar()}<div class="ds-bar"><input type="search" id="ds-q" placeholder="Buscar por nombre o teléfono" value="${esc(state.q)}" autocomplete="off" /><button type="button" class="primary" data-ds="new-customer">Agregar cliente</button></div>
       ${list.length ? `<div class="ds-list">${list.map((c) => `<button type="button" class="ds-cust" data-ds="open-customer" data-id="${c.id}">
         <span class="ds-cust-main"><strong>${esc(c.full_name)}</strong><span class="muted ds-sub">${c.last_products.length ? esc(c.last_products.join(', ')) : 'Sin pedidos todavía'}</span></span>
         <span class="ds-cust-meta">${c.orders ? `<span class="tag ${c.active ? 'green' : 'gray'} tag--xs">${c.active ? 'Activo' : 'Inactivo'}</span>` : ''}
           <span class="muted ds-sub">${c.orders} ${c.orders === 1 ? 'pedido' : 'pedidos'}${c.repurchases ? ` · ${c.repurchases} ${c.repurchases === 1 ? 'recompra' : 'recompras'}` : ''}</span>
           ${c.next_touch ? `<span class="ds-sub ${c.overdue ? 'gn-warn' : 'muted'}">Próx. toque: ${fmtDate(c.next_touch)}</span>` : ''}</span></button>`).join('')}</div>`
     : `<article class="panel"><p class="how-p">${state.q ? 'No hay clientes con esa búsqueda.' : '<strong>Aún no tienes clientes.</strong>'}</p>${state.q ? '' : '<p class="r-hint">Agrega a la primera persona a la que le distribuiste producto y registra qué compró. La plataforma te recuerda cuándo darle seguimiento.</p>'}</article>`}`;
+  }
+
+  function viewAllCustomers() {
+    const d = state.all; const list = d.customers; const t = d.totals;
+    const fmtReg = (s) => (s ? fmtDate(s) : "—");
+    const sysOpts = (state.systems || []).map((x) => `<option value="${esc(x.id)}"${String(x.id) === String(state.sys) ? ' selected' : ''}>${esc(x.nombre)}</option>`).join('');
+    return `${scopeBar()}
+      <div class="ds-all-stats">${[['Clientes registrados', t.customers], ['Con pedidos', t.with_orders], ['Activos (60 días)', t.active], ['Con correo', t.with_email], ['Personas que registran', t.owners]].map(([l, n]) => `<div class="ds-all-stat"><span class="ds-all-n">${num(n)}</span><span class="muted ds-sub">${l}</span></div>`).join('')}</div>
+      <div class="ds-bar ds-bar--all"><input type="search" id="ds-q" placeholder="Buscar por cliente, teléfono, correo o quien lo registró" value="${esc(state.q)}" autocomplete="off" />
+        <select id="ds-sys" aria-label="Filtrar por sistema"><option value="">Todos los sistemas</option>${sysOpts}</select></div>
+      <p class="r-hint">Solo lectura: cada cliente lo edita y le da seguimiento la persona que lo registró.${d.truncated ? ` Se muestran los ${num(d.limit)} más recientes; usa la búsqueda para encontrar el resto.` : ''}</p>
+      ${list.length ? `<div class="ds-list">${list.map((c) => `<button type="button" class="ds-cust" data-ds="open-any" data-id="${c.id}">
+        <span class="ds-cust-main"><strong>${esc(c.full_name)}</strong><span class="muted ds-sub">Registró: ${esc(c.owner_name || '—')}${c.owner_code ? ` (${esc(c.owner_code)})` : ''}${c.system_name ? ` · ${esc(c.system_name)}` : ''}</span><span class="muted ds-sub">${c.last_products.length ? esc(c.last_products.join(', ')) : 'Sin pedidos todavía'}</span></span>
+        <span class="ds-cust-meta">${c.orders ? `<span class="tag ${c.active ? 'green' : 'gray'} tag--xs">${c.active ? 'Activo' : 'Inactivo'}</span>` : ''}
+          <span class="muted ds-sub">${c.orders} ${c.orders === 1 ? 'pedido' : 'pedidos'}${c.repurchases ? ` · ${c.repurchases} ${c.repurchases === 1 ? 'recompra' : 'recompras'}` : ''}</span>
+          <span class="muted ds-sub">Registrado: ${fmtReg(c.created_on)}</span>
+          ${c.next_touch ? `<span class="ds-sub ${c.overdue ? 'gn-warn' : 'muted'}">Próx. toque: ${fmtDate(c.next_touch)}</span>` : ''}</span></button>`).join('')}</div>`
+    : `<article class="panel"><p class="how-p">${state.q || state.sys ? 'No hay clientes con ese filtro.' : 'Todavía nadie ha registrado clientes.'}</p></article>`}`;
+  }
+  // Ficha de un cliente de otra persona: la misma información, sin botones para cambiar nada.
+  async function openAnyCustomer(id) {
+    const d = await MX.api(`/api/distribution/customers/${id}?scope=all`); const c = d.customer;
+    const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<span class="ds-dot ds-dot--${t.status}" title="${esc(t.label)} · ${fmtDate(t.due_on)}${t.emailed_at ? ' · enviado por correo' : ''}"><b>${t.day_offset}</b><span>${t.emailed_at ? '✉ ' : ''}${fmtDate(t.due_on)}</span></span>`).join('')}</div>`;
+    const orders = d.orders.map((o) => `<article class="ds-order"><div class="ds-order-head"><div><strong>Compra ${fmtDate(o.ordered_on)}</strong><span class="muted ds-sub"> · llega ${fmtDate(o.arrival_date)}</span></div></div>
+        <div class="ds-chips">${o.items.map((i) => `<span class="ds-chip">${i.qty > 1 ? `${i.qty}× ` : ''}${esc(i.name)}</span>`).join('')}</div>
+        <p class="r-hint ds-bvline">${o.unknown ? 'Falta el BV de algún producto de este pedido.' : `${bvf(o.bv)}`}</p>${dots(o)}</article>`).join('');
+    const extra = d.extra_touches.length ? `<div class="ds-extra"><h4>Toques propios</h4>${d.extra_touches.map((t) => `<div class="ds-extra-row"><span class="ds-dot ds-dot--${t.status} ds-dot--sm"></span><span>${esc(t.note || 'Toque')} <span class="muted">· ${fmtDate(t.due_on)}</span></span></div>`).join('')}</div>` : '';
+    const mail = !c.email ? 'Sin correo' : (d.email_blocked ? 'Pidió no recibir correos o su correo rebotó' : `Toques por correo ${c.email_touches ? 'activados' : 'desactivados'}`);
+    MX.openModal(c.full_name, `<div class="ds-cust-head"><div class="muted ds-sub">${esc(d.market_label)}${c.phone ? ` · ${esc(c.phone)}` : ''}${c.email ? ` · ${esc(c.email)}` : ''}</div>
+      <p class="r-hint">Registrado por <strong>${esc(d.owner.name || '—')}</strong>${d.owner.code ? ` (${esc(d.owner.code)})` : ''}${d.owner.system_name ? ` · ${esc(d.owner.system_name)}` : ''} · ${esc(mail)}. Solo lectura.</p>
+      ${c.notes ? `<p class="r-hint">${esc(c.notes)}</p>` : ''}</div>
+      ${orders || '<p class="r-hint">Aún no tiene pedidos.</p>'}${extra}`);
   }
 
   function customerForm(c) {
@@ -328,6 +369,7 @@
     if (e.target.id === 'ds-ideal' || e.target.id === 'ds-base') { $('ds-ideal-v').textContent = `${$('ds-ideal').value}%`; $('ds-base-v').textContent = `${$('ds-base').value}%`; }
   });
   document.addEventListener('change', async (e) => {
+    if (e.target.id === 'ds-sys') { state.sys = e.target.value; await show('clientes'); return; }
     if (e.target.id === 'ds-ideal' || e.target.id === 'ds-base') { state.rates = { ideal: $('ds-ideal').value / 100, baseline: $('ds-base').value / 100 }; await loadProjection(); return; }
     if (e.target.id === 'ds-goal') { try { await MX.api('/api/distribution/goal', { method: 'PUT', body: JSON.stringify({ month_bv_goal: e.target.value }) }); await show('equipo'); } catch (err) { alert(err.message); } return; }
     if (e.target.dataset && e.target.dataset.bv) { try { await MX.api(`/api/distribution/catalog/${e.target.dataset.bv}/bv`, { method: 'PUT', body: JSON.stringify({ market: e.target.dataset.market, bv: e.target.value }) }); e.target.classList.add('is-saved'); setTimeout(() => e.target.classList.remove('is-saved'), 900); } catch (err) { alert(err.message); } }
@@ -343,6 +385,8 @@
       if (a === 'goto-clientes') await show('clientes');
       if (a === 'new-customer') { await ensureCatalogLite(); customerForm(null); }
       if (a === 'open-customer') await openCustomer(id);
+      if (a === 'open-any') await openAnyCustomer(id);
+      if (a === 'scope') { if (state.scope !== t.dataset.scope) { state.scope = t.dataset.scope === 'all' ? 'all' : 'mine'; state.q = ''; state.sys = ''; await show('clientes'); } }
       if (a === 'edit-customer') { await ensureCatalogLite(); customerForm({ ...state.openCustomer.customer, orders: state.openCustomer.orders.length }); }
       if (a === 'archive-customer') { if (confirm('¿Archivar a este cliente? Dejará de aparecer y sus toques pendientes se borran.')) { await MX.api(`/api/distribution/customers/${id}`, { method: 'DELETE' }); MX.closeModal(); refreshList(); } }
       if (a === 'close-modal') MX.closeModal();

@@ -67,9 +67,22 @@ router.get('/overview', (req, res) => res.json(D.overview(req.user.id)));
 router.get('/projection', (req, res) => res.json(D.projection(req.user.id, { ideal: req.query.ideal, baseline: req.query.baseline })));
 router.put('/goal', writeLimiter, (req, res) => { const r = D.setGoal(req.user.id, req.body && req.body.month_bv_goal); return r.error ? fail(res, r) : res.json(r); });
 
-router.get('/customers', (req, res) => res.json({ customers: D.customersOf(req.user.id, req.query.q) }));
+// scope=all: todos los clientes de la plataforma, solo para el Líder Supremo y solo para ver (editar sigue siendo del dueño).
+router.get('/customers', (req, res) => {
+  if (req.query.scope === 'all') {
+    if (!isSupreme(req)) return res.status(403).json({ error: 'Solo el Líder Supremo ve todos los clientes.' });
+    return res.json(D.allCustomers(req.user.id, { q: req.query.q, systemId: req.query.system_id }));
+  }
+  res.json({ customers: D.customersOf(req.user.id, req.query.q) });
+});
 router.post('/customers', writeLimiter, (req, res) => { const r = D.addCustomer(req.user.id, req.body || {}); return r.error ? fail(res, r) : res.status(201).json(r); });
-router.get('/customers/:id', (req, res) => { const r = D.customerDetail(req.user.id, id(req.params.id)); return r.error ? fail(res, r) : res.json(r); });
+router.get('/customers/:id', (req, res) => {
+  if (req.query.scope === 'all') {
+    if (!isSupreme(req)) return res.status(403).json({ error: 'Solo el Líder Supremo ve todos los clientes.' });
+    const r = D.customerDetailAny(id(req.params.id)); return r.error ? fail(res, r) : res.json(r);
+  }
+  const r = D.customerDetail(req.user.id, id(req.params.id)); return r.error ? fail(res, r) : res.json(r);
+});
 router.patch('/customers/:id', writeLimiter, (req, res) => { const r = D.updateCustomer(req.user.id, id(req.params.id), req.body || {}); return r.error ? fail(res, r) : res.json(r); });
 router.delete('/customers/:id', writeLimiter, (req, res) => { const r = D.archiveCustomer(req.user.id, id(req.params.id)); return r.error ? fail(res, r) : res.json(r); });
 router.post('/customers/:id/orders', writeLimiter, (req, res) => { const r = D.addOrder(req.user.id, id(req.params.id), req.body || {}); return r.error ? fail(res, r) : res.status(201).json(r); });

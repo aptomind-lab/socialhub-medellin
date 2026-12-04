@@ -234,6 +234,52 @@ function customersOf(owner, q = '', now = new Date()) {
   });
 }
 
+// Todos los clientes de la plataforma (solo Líder Supremo, solo lectura): quién lo registró, su sistema y su estado.
+const ALL_LIMIT = 2000;
+function allCustomers(viewer, { q = '', systemId = null } = {}, now = new Date()) {
+  const today = todayOf(viewer, now);
+  const cutoff = ymdAdd(today, -ACTIVE_WINDOW_DAYS);
+  const term = cleanText(q, 60).toLowerCase();
+  const sys = parseInt(systemId, 10);
+  const rows = db.prepare(`SELECT c.id, c.full_name, c.phone, c.email, c.email_touches, c.market, c.created_at, c.owner_id,
+      u.full_name AS owner_name, u.distributor_code AS owner_code, s.nombre AS system_name,
+      (SELECT COUNT(*) FROM dist_orders o WHERE o.customer_id = c.id) AS orders,
+      (SELECT o.id FROM dist_orders o WHERE o.customer_id = c.id ORDER BY o.ordered_on DESC, o.id DESC LIMIT 1) AS last_order_id,
+      (SELECT MAX(o.ordered_on) FROM dist_orders o WHERE o.customer_id = c.id) AS last_order,
+      (SELECT MIN(t.due_on) FROM dist_touches t WHERE t.customer_id = c.id AND t.done_at IS NULL) AS next_touch
+    FROM dist_customers c JOIN users u ON u.id = c.owner_id LEFT JOIN systems s ON s.id = u.system_id
+    WHERE c.archived = 0 ${Number.isInteger(sys) ? 'AND u.system_id = ?' : ''}
+    ORDER BY c.created_at DESC, c.id DESC`).all(...(Number.isInteger(sys) ? [sys] : []))
+    .filter((c) => !term || [c.full_name, c.phone, c.email, c.owner_name, c.owner_code].some((v) => String(v || '').toLowerCase().includes(term)));
+  const items = db.prepare('SELECT i.qty, p.name FROM dist_order_items i JOIN dist_products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id');
+  const tz = tzOf(viewer); // created_at está en UTC: se muestra la fecha local
+  const localDay = (s) => { const t = Date.parse(`${String(s).replace(' ', 'T')}Z`); return Number.isFinite(t) ? new Date(t + tz * 3600e3).toISOString().slice(0, 10) : null; };
+  const list = rows.slice(0, ALL_LIMIT).map((c) => ({
+    id: c.id, full_name: c.full_name, phone: c.phone, email: c.email, email_touches: !!c.email_touches, market: c.market,
+    created_at: c.created_at, created_on: c.created_at ? localDay(c.created_at) : null, owner_name: c.owner_name, owner_code: c.owner_code, system_name: c.system_name || null,
+    orders: c.orders, repurchases: Math.max(0, c.orders - 1), last_order: c.last_order,
+    last_products: c.last_order_id ? items.all(c.last_order_id).map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.name}`) : [],
+    active: !!c.last_order && c.last_order >= cutoff, next_touch: c.next_touch || null, overdue: !!c.next_touch && c.next_touch < today,
+  }));
+  const totals = {
+    customers: rows.length,
+    active: rows.filter((c) => c.last_order && c.last_order >= cutoff).length,
+    with_email: rows.filter((c) => c.email).length,
+    with_orders: rows.filter((c) => c.orders > 0).length,
+    owners: new Set(rows.map((c) => c.owner_id)).size,
+  };
+  return { customers: list, totals, truncated: rows.length > ALL_LIMIT, limit: ALL_LIMIT };
+}
+// Ficha de cualquier cliente, para el Líder Supremo: la misma ficha que ve su dueño, marcada como solo lectura.
+function customerDetailAny(id, now = new Date()) {
+  const c = db.prepare('SELECT owner_id FROM dist_customers WHERE id = ?').get(id);
+  if (!c) return { error: 'Cliente no encontrado.', status: 404 };
+  const d = customerDetail(c.owner_id, id, now);
+  if (d.error) return d;
+  const o = db.prepare('SELECT u.full_name, u.distributor_code, s.nombre AS system_name FROM users u LEFT JOIN systems s ON s.id = u.system_id WHERE u.id = ?').get(c.owner_id) || {};
+  return { ...d, read_only: true, owner: { name: o.full_name || '', code: o.distributor_code || '', system_name: o.system_name || null } };
+}
+
 function customerDetail(owner, id, now = new Date()) {
   const c = customerOf(owner, id); if (!c) return { error: 'Cliente no encontrado.', status: 404 };
   const today = todayOf(owner, now);
@@ -533,7 +579,7 @@ function projection(owner, opts = {}, now = new Date()) {
 module.exports = {
   MARKETS, TOUCH_DAYS, TOUCH_LABEL: M.TOUCH_LABEL, ACTIVE_WINDOW_DAYS,
   catalog, setBv, addProduct, setProductActive,
-  customersOf, customerDetail, addCustomer, updateCustomer, archiveCustomer,
+  customersOf, customerDetail, allCustomers, customerDetailAny, addCustomer, updateCustomer, archiveCustomer,
   addOrder, updateOrder, deleteOrder, addTouch, updateTouch, doneTouch, deleteTouch,
   today, setGoal, overview, projection, defaultMarket,
   orderItems, ownerNameOf, ownerCtx, composeFor, validEmail, isSuppressed, ymdAdd, todayOf, tzOf,

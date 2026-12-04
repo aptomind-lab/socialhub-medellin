@@ -1843,6 +1843,15 @@ body.cel-open { overflow: hidden; }
 .ds-up { color: var(--positive-strong); }
 .ds-bar { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; margin-bottom: var(--space-4); }
 .ds-bar input[type="search"] { flex: 1; max-width: 420px; }
+.ds-bar--all { flex-wrap: wrap; }
+.ds-bar--all input[type="search"] { flex: 1 1 240px; }
+.ds-bar--all select { flex: 0 1 220px; width: auto; min-width: 0; }
+/* Líder Supremo: «Mis clientes» / «Todos los clientes» y cifras de la plataforma */
+.ds-scope { display: inline-flex; gap: 4px; margin-bottom: var(--space-4); }
+.ds-scope .seg-btn { font-family: var(--font-sans); font-size: var(--text-sm); padding: 6px 12px; }
+.ds-all-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: var(--space-2); margin-bottom: var(--space-4); }
+.ds-all-stat { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-3); display: flex; flex-direction: column; gap: 2px; }
+.ds-all-n { font-family: var(--font-mono); font-size: var(--text-xl); font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .ds-group { margin-bottom: var(--space-5); }
 .ds-group-title { margin: 0 0 var(--space-3); font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.02em; }
 .ds-group.is-overdue .ds-group-title { color: var(--warning-strong); }
@@ -1857,11 +1866,11 @@ body.cel-open { overflow: hidden; }
 .ds-msg { margin: 0 0 var(--space-3); padding: var(--space-3); background: var(--surface); border-radius: var(--radius-sm); font-size: var(--text-sm); line-height: 1.55; color: var(--ink-2); }
 .ds-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
 .ds-btn { min-height: 38px; text-decoration: none; display: inline-flex; align-items: center; }
-.ds-list { display: grid; gap: var(--space-2); }
+.ds-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .ds-cust { display: flex; justify-content: space-between; gap: var(--space-3); align-items: center; text-align: left; width: 100%; padding: var(--space-3) var(--space-4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: inherit; font: inherit; cursor: pointer; }
 .ds-cust:hover { border-color: var(--accent-border); }
 .ds-cust-main { display: flex; flex-direction: column; min-width: 0; }
-.ds-cust-main .ds-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.ds-cust-main .ds-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(46ch, 100%); }
 .ds-cust-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
 .ds-cust-head { margin-bottom: var(--space-4); }
 .ds-cust-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
