@@ -386,7 +386,7 @@
           <td class="muted" style="font-size:11px;">${fmtLocal(rec.created_at)}</td>
           ${hasActions ? `<td style="white-space:nowrap;">
             ${canManage ? `<button class="ghost-btn sm" data-action="edit-promo" data-id="${escHtml(rec.id)}">Editar</button>` : ''}
-            ${canDelete ? `<button class="ghost-btn sm" style="${canManage ? 'margin-left:6px;' : ''}color:#FF8B95;border-color:rgba(220,90,100,0.3);" data-action="delete-promo" data-id="${escHtml(rec.id)}">Eliminar</button>` : ''}
+            ${canDelete ? `<button class="ghost-btn sm" style="${canManage ? 'margin-left:6px;' : ''}color:var(--red-1);border-color:rgba(220,90,100,0.3);" data-action="delete-promo" data-id="${escHtml(rec.id)}">Eliminar</button>` : ''}
           </td>` : ''}
         </tr>
       `).join('');
@@ -723,7 +723,7 @@
       const n1 = $('pwd-new').value, n2 = $('pwd-new2').value;
       if (n1 !== n2) {
         fb.textContent = 'Las contraseñas nuevas no coinciden.';
-        fb.hidden = false; fb.style.color = '#FFB0B5';
+        fb.hidden = false; fb.style.color = 'var(--red-2)';
         return;
       }
       try {
@@ -740,7 +740,7 @@
         $('pwd-form').reset();
       } catch (e) {
         fb.textContent = e.message; fb.hidden = false;
-        fb.style.color = '#FFB0B5';
+        fb.style.color = 'var(--red-2)';
       }
     });
   }
@@ -851,15 +851,32 @@
     });
   }
   function chartOpts() {
+    // Colores según el tema (modo día oscuro / modo noche claro).
+    const light = document.documentElement.dataset.theme === 'light';
+    const legend = light ? '#2A2F3A' : '#E8DFC9'; const tick = light ? '#5B6474' : '#8FA3B8';
+    const grid = light ? 'rgba(20,28,44,0.07)' : 'rgba(245,239,226,0.04)'; const axis = light ? 'rgba(20,28,44,0.2)' : 'rgba(245,239,226,0.14)';
     return {
       responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: '#E8DFC9', font: { family: 'Geist', size: 12 }, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'rectRot' } } },
+      plugins: { legend: { labels: { color: legend, font: { family: 'Geist', size: 12 }, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: 'rectRot' } } },
       scales: {
-        x: { ticks: { color: '#8FA3B8', font: { family: 'Geist Mono', size: 11 } }, grid: { color: 'rgba(245,239,226,0.04)' }, border: { color: 'rgba(245,239,226,0.14)' } },
-        y: { ticks: { color: '#8FA3B8', font: { family: 'Geist Mono', size: 11 } }, grid: { color: 'rgba(245,239,226,0.04)' }, border: { display: false }, beginAtZero: true },
+        x: { ticks: { color: tick, font: { family: 'Geist Mono', size: 11 } }, grid: { color: grid }, border: { color: axis } },
+        y: { ticks: { color: tick, font: { family: 'Geist Mono', size: 11 } }, grid: { color: grid }, border: { display: false }, beginAtZero: true },
       },
     };
   }
+
+  // Botón de tema junto a la campana: luna = modo noche (claro, letras negras y oro); sol = volver a modo día.
+  function applyTheme(light) {
+    const root = document.documentElement;
+    if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+    try { localStorage.setItem('mx_theme', light ? 'light' : 'dark'); } catch (e) { /* sin almacenamiento */ }
+    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', light ? '#F7F3EA' : '#0B1B2B');
+    const btn = $('theme-toggle');
+    if (btn) { btn.setAttribute('aria-pressed', String(light)); btn.setAttribute('aria-label', light ? 'Volver a modo día' : 'Activar modo noche'); btn.title = light ? 'Modo día' : 'Modo noche'; }
+    Object.values(charts).forEach((c) => { if (c && c.options) { c.options = chartOpts(); c.update('none'); } });
+  }
+  applyTheme(document.documentElement.dataset.theme === 'light');
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#theme-toggle')) applyTheme(document.documentElement.dataset.theme !== 'light'); });
 
   // ============ COMPARACIÓN ============
   // Cada periodo contra el mismo tramo del anterior; "Yo" o "Mi equipo" según quién la mira.
@@ -1002,7 +1019,7 @@
         barHtml = `<div class="funnel-bar" style="display:flex;overflow:hidden;width:${widthPct}%;">
           <div title="Pago: ${s.breakdown.BOLETO_PAGO || 0}" style="background:#4FE3A0;width:${segPago}%;"></div>
           <div title="Abonado: ${s.breakdown.BOLETO_ABONADO || 0}" style="background:var(--gold-500);width:${segAbon}%;"></div>
-          <div title="No Pago: ${s.breakdown.BOLETO_NO_PAGO || 0}" style="background:#FF8B95;width:${segNoPago}%;"></div>
+          <div title="No Pago: ${s.breakdown.BOLETO_NO_PAGO || 0}" style="background:var(--red-1);width:${segNoPago}%;"></div>
         </div>`;
         const niTag = ni ? `<span class="muted" style="margin-left:8px;font-size:11px;">+${ni} No Interesado</span>` : '';
         return `
@@ -1208,8 +1225,8 @@
           </div>`;
         }).join('')}
         <div class="funnel-row" style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px;">
-          <div class="funnel-label" style="color:#FF8B95;">Inactivos</div>
-          <div class="funnel-bar"><div class="funnel-fill" style="width:${total ? (sc.INACTIVE/total)*100 : 0}%;background:#FF8B95;"></div></div>
+          <div class="funnel-label" style="color:var(--red-1);">Inactivos</div>
+          <div class="funnel-bar"><div class="funnel-fill" style="width:${total ? (sc.INACTIVE/total)*100 : 0}%;background:var(--red-1);"></div></div>
           <div class="funnel-count">${sc.INACTIVE || 0}</div>
           <div class="funnel-convo low">${pct.INACTIVE || 0}%</div>
         </div>
@@ -1410,7 +1427,7 @@
     const rowHtml = data.rows.map((r) => {
       if (data.kind === 'systems' || data.kind === 'modules') {
         const deleteCell = data.kind === 'systems' && me.role === 'lider_supremo'
-          ? `<td><button class="ghost-btn" data-action="edit-system" data-id="${escHtml(r.id)}">País</button> <button class="ghost-btn" data-action="delete-system" data-id="${escHtml(r.id)}" data-name="${r.label.replace(/"/g,'&quot;')}" style="color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button></td>`
+          ? `<td><button class="ghost-btn" data-action="edit-system" data-id="${escHtml(r.id)}">País</button> <button class="ghost-btn" data-action="delete-system" data-id="${escHtml(r.id)}" data-name="${r.label.replace(/"/g,'&quot;')}" style="color:var(--red-1);border-color:rgba(220,90,100,0.3);">Eliminar</button></td>`
           : (data.kind === 'systems' ? '<td></td>' : '');
         return `<tr>
           <td><strong>${escHtml(r.label)}</strong><div class="muted" style="font-size:11px;">${escHtml(r.sublabel)}</div></td>
@@ -1522,7 +1539,7 @@
       const actions = canManage ? `
         ${editBtn}
         <button class="ghost-btn" data-action="toggle-mod" data-id="${escHtml(m.id)}" data-active="${escHtml(m.active)}" style="margin-left:6px;">${m.active ? 'Desactivar' : 'Reactivar'}</button>
-        <button class="ghost-btn" data-action="delete-mod" data-id="${m.id}" data-name="${escHtml(m.name)}" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button>
+        <button class="ghost-btn" data-action="delete-mod" data-id="${m.id}" data-name="${escHtml(m.name)}" style="margin-left:6px;color:var(--red-1);border-color:rgba(220,90,100,0.3);">Eliminar</button>
       ` : '';
       return `
         <tr>
@@ -2006,7 +2023,7 @@
       const pendingTag = !u.profile_completed
         ? '<span class="tag gold" title="Aún no ha completado su perfil">⌛ Pendiente</span>'
         : (!u.active
-            ? '<span class="tag" style="background:rgba(255,59,77,0.18);color:#FF6B7A;border-color:rgba(255,59,77,0.4);">⏸ Desactivado</span>'
+            ? '<span class="tag" style="background:rgba(255,59,77,0.18);color:var(--red-3);border-color:rgba(255,59,77,0.4);">⏸ Desactivado</span>'
             : (blocked ? '<span class="tag red">Bloqueado</span>'
                 : '<span class="tag green">Activo</span>'));
       return `
@@ -2030,8 +2047,8 @@
           <td>${(me.role === 'lider_supremo' || me.role === 'system_leader') ? `<button class="ghost-btn" data-action="edit-user" data-id="${escHtml(u.id)}" style="margin-right:6px;">Editar</button>` : ''}${(me.role === 'lider_supremo' || me.role === 'system_leader' || me.role === 'module_leader')
             ? `<button class="ghost-btn" data-action="edit-rank" data-id="${escHtml(u.id)}" data-rank="${escHtml(u.bhip_rank || '')}">Rango</button>
                <button class="ghost-btn" data-action="reset-pwd" data-id="${u.id}" data-name="${escHtml(u.full_name)}" data-email="${u.email || ''}" style="margin-left:6px;">Reset pwd</button>
-               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id && u.role !== 'lider_supremo' ? `<button class="ghost-btn" data-action="toggle-active" data-id="${u.id}" data-active="${u.active ? 1 : 0}" data-name="${escHtml(u.full_name)}" style="margin-left:6px;${u.active ? 'color:#FFB347;border-color:rgba(255,179,71,0.35);' : 'color:var(--teal-400);border-color:rgba(70,176,168,0.35);'}">${u.active ? 'Desactivar' : 'Activar'}</button>` : ''}
-               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id ? `<button class="ghost-btn" data-action="delete-user" data-id="${u.id}" data-name="${escHtml(u.full_name)}" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);">Eliminar</button>` : ''}`
+               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id && u.role !== 'lider_supremo' ? `<button class="ghost-btn" data-action="toggle-active" data-id="${u.id}" data-active="${u.active ? 1 : 0}" data-name="${escHtml(u.full_name)}" style="margin-left:6px;${u.active ? 'color:var(--amber);border-color:rgba(255,179,71,0.35);' : 'color:var(--teal-400);border-color:rgba(70,176,168,0.35);'}">${u.active ? 'Desactivar' : 'Activar'}</button>` : ''}
+               ${(me.role === 'lider_supremo' || me.role === 'system_leader') && u.id !== me.id ? `<button class="ghost-btn" data-action="delete-user" data-id="${u.id}" data-name="${escHtml(u.full_name)}" style="margin-left:6px;color:var(--red-1);border-color:rgba(220,90,100,0.3);">Eliminar</button>` : ''}`
             : ''}</td>
         </tr>
       `;
@@ -2444,7 +2461,7 @@
       <p class="hint" style="margin:0 0 18px;">Este cambio se registra en el historial como un escaneo manual con la fecha/hora actual.</p>
       <div style="display:flex;gap:10px;align-items:center;">
         <button class="primary" id="confirm-edit-stage">Guardar etapa</button>
-        <button class="ghost-btn" id="confirm-delete-guest" style="color:#FF8B95;border-color:#FF8B95;">Eliminar invitado</button>
+        <button class="ghost-btn" id="confirm-delete-guest" style="color:var(--red-1);border-color:var(--red-1);">Eliminar invitado</button>
       </div>
     `);
     $('confirm-edit-stage').addEventListener('click', async () => {
@@ -2691,7 +2708,7 @@
             <td><strong style="color:var(--teal-400);">${r.total_books || 0}</strong></td>
             <td>${r.total_tiktok_minutes || 0}</td>
             <td>${r.total_tiktok_leads || 0}</td>
-            <td><strong style="color:#FF6B95;">${r.total_tiktok_books || 0}</strong></td>
+            <td><strong style="color:var(--pink);">${r.total_tiktok_books || 0}</strong></td>
             <td>${escHtml(r.days_logged)}</td>
           </tr>
         `).join('')
@@ -3370,7 +3387,7 @@ async function loadEvents() {
           <td>
             <button class="ghost-btn" data-action="edit-event" data-id="${escHtml(ev.id)}">Editar</button>
             <button class="ghost-btn" style="margin-left:6px;" data-action="toggle-event" data-id="${escHtml(ev.id)}" data-active="${escHtml(ev.active)}">${ev.active ? 'Desactivar' : 'Reactivar'}</button>
-            ${ev.active || me.role !== 'system_leader' ? '' : `<button class="ghost-btn" style="margin-left:6px;color:#FF8B95;border-color:rgba(220,90,100,0.3);" data-action="delete-event" data-id="${ev.id}" data-name="${escHtml(ev.name)}">Eliminar</button>`}
+            ${ev.active || me.role !== 'system_leader' ? '' : `<button class="ghost-btn" style="margin-left:6px;color:var(--red-1);border-color:rgba(220,90,100,0.3);" data-action="delete-event" data-id="${ev.id}" data-name="${escHtml(ev.name)}">Eliminar</button>`}
           </td>
         </tr>
       `;
@@ -3430,7 +3447,7 @@ async function loadEvents() {
         </select>
       </div>
       <div class="field" id="ne-rec-days-wrap"><label>Días de la semana</label>
-        <div style="background:rgba(7,17,28,0.4);padding:10px 14px;border-radius:8px;border:1px solid var(--line);">${dayCheckboxes}</div>
+        <div style="background:rgba(var(--sunk-rgb), calc(0.4 * var(--sunk-k)));padding:10px 14px;border-radius:8px;border:1px solid var(--line);">${dayCheckboxes}</div>
       </div>
       <div class="field" id="ne-date-wrap"><label>Fecha (referencia)</label><input id="ne-date" type="date" value="${ev ? ev.date : ''}" /></div>
       <div class="field"><label>Hora real (opcional)</label><input id="ne-time" type="time" value="${ev && ev.event_time ? ev.event_time : ''}" />
