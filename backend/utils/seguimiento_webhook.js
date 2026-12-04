@@ -115,6 +115,27 @@ function processEvent(svixId, evt) {
     }
   }
 
+  // Toques de Distribución (correo de seguimiento a un cliente): mismo aviso, otra tabla.
+  // El clic en el enlace de baja no cuenta como interés.
+  let touch = null;
+  try { touch = resendId ? db.prepare('SELECT id FROM dist_touches WHERE resend_id = ?').get(resendId) : null; } catch (e) { /* tabla aún no creada */ }
+  if (touch) {
+    const tid = touch.id;
+    switch (type) {
+      case 'email.delivered': db.prepare(`UPDATE dist_touches SET delivered_at = COALESCE(delivered_at, ${now}) WHERE id = ?`).run(tid); break;
+      case 'email.bounced': { const b = data.bounce || {}; detail = JSON.stringify({ type: b.type, subType: b.subType, message: b.message }); db.prepare(`UPDATE dist_touches SET bounced_at = COALESCE(bounced_at, ${now}), bounce_type = ? WHERE id = ?`).run(b.type || null, tid); break; }
+      case 'email.complained': db.prepare(`UPDATE dist_touches SET complained_at = COALESCE(complained_at, ${now}) WHERE id = ?`).run(tid); break;
+      case 'email.opened': db.prepare(`UPDATE dist_touches SET opened_at = COALESCE(opened_at, ${now}), open_count = open_count + 1, delivered_at = COALESCE(delivered_at, ${now}) WHERE id = ?`).run(tid); break;
+      case 'email.clicked': {
+        const link = String((data.click && data.click.link) || '');
+        detail = link ? JSON.stringify({ link }) : null;
+        if (!/\/api\/distribution\/baja\//.test(link)) db.prepare(`UPDATE dist_touches SET clicked_at = COALESCE(clicked_at, ${now}), click_count = click_count + 1, delivered_at = COALESCE(delivered_at, ${now}) WHERE id = ?`).run(tid);
+        break;
+      }
+      default: break;
+    }
+  }
+
   // Supresión: rebote PERMANENTE y quejas dejan de recibir cualquier toque (aunque el aviso no
   // corresponda a un envío de Seguimiento, p.ej. otro correo del mismo remitente).
   if (type === 'email.complained') suppress(email, 'queja');
@@ -127,7 +148,7 @@ function processEvent(svixId, evt) {
     INSERT OR IGNORE INTO seguimiento_eventos (svix_id, envio_id, resend_id, type, email, detail)
     VALUES (?, ?, ?, ?, ?, ?)
   `).run(svixId || null, envio ? envio.id : null, resendId, type, email, detail);
-  return { duplicate: false, matched: !!envio || !!ann, type };
+  return { duplicate: false, matched: !!envio || !!ann || !!touch, type };
 }
 
 module.exports = { verifySignature, processEvent, suppress, TOLERANCE_SECONDS };

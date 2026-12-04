@@ -328,7 +328,7 @@ input[type="number"] {
   font-variant-numeric: tabular-nums;
 }
 
-button.primary {
+button.primary, a.primary {
   padding: var(--space-3) var(--space-5); border: none; border-radius: var(--radius-sm);
   background: var(--accent);
   color: var(--accent-ink); font-weight: 500; font-family: var(--font-mono);
@@ -339,7 +339,7 @@ button.primary {
   -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) and (pointer: fine) {
-  button.primary:hover { background: var(--accent-strong); }
+  button.primary:hover, a.primary:hover { background: var(--accent-strong); }
   .achievement.unlocked:hover { transform: translateY(-2px); }
   .cal-day-cell:hover { transform: scale(1.06); }
 }
@@ -2137,3 +2137,22 @@ body.cel-open { overflow: hidden; }
 .kpi-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 900px) { .kpi-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 #users-mail-stats .kpi-grid { margin-bottom: var(--space-2); }
+
+/* Distribución · correo de cada toque y recompra según el producto */
+.ds-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 760px) { .ds-tiles { grid-template-columns: 1fr 1fr; } .ds-tiles .ds-tile-mail { grid-column: 1 / -1; } }
+@media (min-width: 761px) and (max-width: 1100px) { .ds-tiles { grid-template-columns: 1fr 1fr; } }
+.ds-em { font-style: normal; margin-right: 3px; color: var(--ink-muted); }
+.ds-em--delivered { color: var(--ink-2); }
+.ds-em--opened, .ds-em--clicked { color: var(--positive-strong); }
+.ds-em--bounced, .ds-em--complained { color: var(--warning-strong); }
+.ds-dothint .ds-em { margin: 0; }
+.ds-mailsum { margin: var(--space-2) 0 0; font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.04em; color: var(--ink-muted); }
+.ds-mailsum strong { color: var(--positive-strong); font-weight: 500; }
+.ds-cycle { margin: 0 0 var(--space-2); }
+.ds-group--warm .ds-group-title { color: var(--positive-strong); }
+.ds-group--warm > .r-hint { margin: calc(-1 * var(--space-2)) 0 var(--space-3); }
+.ds-touch--warm { border-color: rgba(70, 176, 168, 0.45); }
+.ds-due--warm { color: var(--positive-strong); border-color: rgba(70, 176, 168, 0.5); }
+.ds-mail--warm { color: var(--positive-strong); }
+.ds-durf input { width: 76px; }

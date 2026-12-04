@@ -51,6 +51,12 @@ router.put('/catalog/:productId/bv', writeLimiter, (req, res) => {
   const r = D.setBv(id(req.params.productId), req.body && req.body.market, req.body && req.body.bv);
   return r.error ? fail(res, r) : res.json(r);
 });
+// Días que dura 1 unidad del producto: define cuándo cae el toque de recompra.
+router.put('/catalog/:productId/duration', writeLimiter, (req, res) => {
+  if (!isSupreme(req)) return res.status(403).json({ error: 'Solo el Líder Supremo edita el catálogo.' });
+  const r = D.setDuration(id(req.params.productId), req.body && req.body.duration_days);
+  return r.error ? fail(res, r) : res.json(r);
+});
 router.post('/catalog', writeLimiter, (req, res) => {
   if (!isSupreme(req)) return res.status(403).json({ error: 'Solo el Líder Supremo edita el catálogo.' });
   const r = D.addProduct(req.body || {});
@@ -101,6 +107,7 @@ router.post('/touches/:id/email', mailLimiter, async (req, res) => {
   const r = await Mail.sendTouchEmail(id(req.params.id), { ownerId: req.user.id, subject: b.subject, body: b.body });
   return r.error ? fail(res, r) : res.json(r);
 });
+router.post('/touches/:id/warm-seen', writeLimiter, (req, res) => { const r = D.markWarmSeen(req.user.id, id(req.params.id)); return r.error ? fail(res, r) : res.json(r); });
 router.post('/touches/:id/undo', writeLimiter, (req, res) => { const r = D.doneTouch(req.user.id, id(req.params.id), {}, true); return r.error ? fail(res, r) : res.json(r); });
 router.delete('/touches/:id', writeLimiter, (req, res) => { const r = D.deleteTouch(req.user.id, id(req.params.id)); return r.error ? fail(res, r) : res.json(r); });
 

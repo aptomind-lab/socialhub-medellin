@@ -17,6 +17,15 @@
   const fmtDate = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('es', { day: 'numeric', month: 'short', timeZone: 'UTC' }).replace('.', '') : '—');
   const addDays = (d, n) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
   const todayLocal = () => (state.today && state.today.today) || new Date().toISOString().slice(0, 10);
+  // Estado del correo de un toque (lo avisa Resend): enviado → entregado → abierto → clic; o rebotó / spam.
+  const MAIL_TXT = { sent: 'Correo enviado', delivered: 'Correo entregado', opened: 'Abrió el correo', clicked: 'Abrió el correo y tocó un enlace', bounced: 'El correo rebotó', complained: 'Marcó el correo como spam' };
+  const mailTitle = (t) => (t.email_status ? ` · ${MAIL_TXT[t.email_status]}${t.open_count > 1 ? ` (${t.open_count} veces)` : ''}` : '');
+  const mailMark = (t) => (t.email_status ? `<i class="ds-em ds-em--${t.email_status}" aria-hidden="true">✉</i>` : '');
+  const dotInner = (t) => `<b>${t.day ?? t.day_offset}</b><span>${mailMark(t)}${fmtDate(t.due_on)}</span>`;
+  const dotTitle = (t) => `${esc(t.label)} · ${fmtDate(t.due_on)}${esc(mailTitle(t))}`;
+  // Resumen de los correos de un pedido y hasta cuándo le alcanza el producto.
+  const mailSummary = (o) => (o.email ? `<p class="ds-mailsum">Correos: ${o.email.sent} ${o.email.sent === 1 ? 'enviado' : 'enviados'} · ${o.email.delivered} ${o.email.delivered === 1 ? 'entregado' : 'entregados'} · <strong>${o.email.opened} ${o.email.opened === 1 ? 'abierto' : 'abiertos'}</strong>${o.email.clicked ? ` · ${o.email.clicked} con clic` : ''}${o.email.bounced ? ` · <span class="gn-warn">${o.email.bounced} ${o.email.bounced === 1 ? 'rebotó' : 'rebotaron'}</span>` : ''}</p>` : '');
+  const cycleLine = (o) => (o.runs_out_on ? `<p class="r-hint ds-cycle">Le alcanza hasta el <strong>${fmtDate(o.runs_out_on)}</strong> (${o.cycle_days} días) · recompra el ${fmtDate(o.reorder_on)}</p>` : '<p class="r-hint ds-cycle">Recompra al día 28: aún no se sabe cuánto dura este producto.</p>');
   const toast = (m) => { const el = document.createElement('div'); el.className = 'ds-toast'; el.textContent = m; document.body.appendChild(el); setTimeout(() => el.remove(), 2200); };
 
   // ───────────── Pantalla ─────────────
@@ -69,15 +78,33 @@
         <button type="button" class="gn-mini" data-ds="open-customer" data-id="${t.customer_id}">Ver cliente</button>
       </div></article>`;
   }
+  // Cliente que abrió un correo de toque hace poco: buen momento para escribirle por WhatsApp.
+  function warmCard(t) {
+    const wa = waLink(t);
+    return `<article class="ds-touch ds-touch--warm" data-touch="${t.id}">
+      <div class="ds-touch-head"><div><strong>${esc(t.customer_name)}</strong><span class="muted ds-sub">${esc(t.label)}${t.products.length ? ` · ${esc(t.products.join(', '))}` : ''}</span><span class="ds-mail ds-mail--warm">${esc(MAIL_TXT[t.email_status] || 'Abrió el correo')}${t.open_count > 1 ? ` · ${t.open_count} veces` : ''}</span></div>
+        <span class="ds-due ds-due--warm">${t.seen_on ? fmtDate(t.seen_on) : ''}</span></div>
+      <p class="ds-msg">${esc(t.message)}</p>
+      <div class="ds-actions">
+        ${wa ? `<a class="primary ds-btn" href="${wa}" target="_blank" rel="noopener" data-ds="wa" data-id="${t.id}">Escribir por WhatsApp</a>` : ''}
+        <button type="button" class="ghost-btn ds-btn" data-ds="warm-seen" data-id="${t.id}">Ya le escribí</button>
+        <button type="button" class="ghost-btn ds-btn" data-ds="copy" data-id="${t.id}">Copiar mensaje</button>
+        <button type="button" class="gn-mini" data-ds="open-customer" data-id="${t.customer_id}">Ver cliente</button>
+      </div></article>`;
+  }
   function viewToday(d) {
     const pend = d.overdue.length + d.due_today.length;
+    const es = d.email_stats || { sent: 0 }; const pct = (n) => (es.sent ? Math.round((n / es.sent) * 100) : 0);
+    const warm = d.warm || [];
     const group = (title, list, cls) => (list.length ? `<section class="ds-group ${cls || ''}"><h3 class="ds-group-title">${title} <span class="muted">${list.length}</span></h3>${list.map(touchCard).join('')}</section>` : '');
-    const none = !pend && !d.upcoming.length;
+    const none = !pend && !d.upcoming.length && !warm.length;
     return `<div class="gn-tiles ds-tiles">
         <div class="gn-tile"><div class="gn-tile-h">Por hacer hoy</div><div class="gn-tile-n">${num(pend)}<small>toques</small></div><div class="gn-tile-s">${d.overdue.length ? `<span class="gn-warn">${d.overdue.length} atrasados</span> · ` : ''}${num(d.done_today)} hechos hoy</div></div>
         <div class="gn-tile"><div class="gn-tile-h">Próximos 7 días</div><div class="gn-tile-n">${num(d.upcoming.length)}<small>toques</small></div><div class="gn-tile-s">Ya programados</div></div>
-        <div class="gn-tile S"><div class="gn-tile-h">Seguimiento ideal</div><div class="gn-tile-n ds-ideal">1·3·7·14·21·28</div><div class="gn-tile-s">Días desde que le llega el producto</div></div>
+        <div class="gn-tile ds-tile-mail"><div class="gn-tile-h">Tus correos · 30 días</div><div class="gn-tile-n">${es.sent ? `${pct(es.opened)}%<small>abiertos</small>` : `0<small>enviados</small>`}</div><div class="gn-tile-s">${es.sent ? `${num(es.sent)} enviados · ${num(es.delivered)} entregados${es.clicked ? ` · ${num(es.clicked)} con clic` : ''}${es.bounced ? ` · <span class="gn-warn">${num(es.bounced)} ${es.bounced === 1 ? 'rebotó' : 'rebotaron'}</span>` : ''}` : 'Aún no se envían correos de toques'}</div></div>
+        <div class="gn-tile S"><div class="gn-tile-h">Seguimiento ideal</div><div class="gn-tile-n ds-ideal">1·3·7·14·21·28</div><div class="gn-tile-s">Días desde que le llega el producto; la recompra se ajusta a lo que dura cada producto</div></div>
       </div>
+      ${warm.length ? `<section class="ds-group ds-group--warm"><h3 class="ds-group-title">Abrieron tu correo <span class="muted">${warm.length}</span></h3><p class="r-hint">Abrieron un correo de seguimiento en los últimos 3 días: es un buen momento para escribirles. Algunos programas de correo (como Mail de iPhone) marcan los correos como abiertos solos, así que tómalo como una señal, no como certeza.</p>${warm.map(warmCard).join('')}</section>` : ''}
       ${none ? `<article class="panel"><p class="how-p"><strong>Hoy no tienes toques pendientes.</strong></p><p class="r-hint">Cuando registres un pedido con la fecha en que le llega a tu cliente, aquí aparecen solos los toques de los días 1, 3, 7, 14, 21 y 28, con un mensaje sugerido para cada uno (por WhatsApp o por correo).</p><button type="button" class="primary" data-ds="goto-clientes">Registrar un cliente</button></article>` : ''}
       ${group('Atrasados', d.overdue, 'is-overdue')}${group('Para hoy', d.due_today)}${group('Próximos 7 días', d.upcoming)}`;
   }
@@ -92,7 +119,8 @@
         <span class="ds-cust-main"><strong>${esc(c.full_name)}</strong><span class="muted ds-sub">${c.last_products.length ? esc(c.last_products.join(', ')) : 'Sin pedidos todavía'}</span></span>
         <span class="ds-cust-meta">${c.orders ? `<span class="tag ${c.active ? 'green' : 'gray'} tag--xs">${c.active ? 'Activo' : 'Inactivo'}</span>` : ''}
           <span class="muted ds-sub">${c.orders} ${c.orders === 1 ? 'pedido' : 'pedidos'}${c.repurchases ? ` · ${c.repurchases} ${c.repurchases === 1 ? 'recompra' : 'recompras'}` : ''}</span>
-          ${c.next_touch ? `<span class="ds-sub ${c.overdue ? 'gn-warn' : 'muted'}">Próx. toque: ${fmtDate(c.next_touch)}</span>` : ''}</span></button>`).join('')}</div>`
+          ${c.next_touch ? `<span class="ds-sub ${c.overdue ? 'gn-warn' : 'muted'}">Próx. toque: ${fmtDate(c.next_touch)}</span>` : ''}
+          ${c.runs_out_on && c.active ? `<span class="muted ds-sub">Se le acaba: ${fmtDate(c.runs_out_on)}</span>` : ''}</span></button>`).join('')}</div>`
     : `<article class="panel"><p class="how-p">${state.q ? 'No hay clientes con esa búsqueda.' : '<strong>Aún no tienes clientes.</strong>'}</p>${state.q ? '' : '<p class="r-hint">Agrega a la primera persona a la que le distribuiste producto y registra qué compró. La plataforma te recuerda cuándo darle seguimiento.</p>'}</article>`}`;
   }
 
@@ -116,10 +144,10 @@
   // Ficha de un cliente de otra persona: la misma información, sin botones para cambiar nada.
   async function openAnyCustomer(id) {
     const d = await MX.api(`/api/distribution/customers/${id}?scope=all`); const c = d.customer;
-    const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<span class="ds-dot ds-dot--${t.status}" title="${esc(t.label)} · ${fmtDate(t.due_on)}${t.emailed_at ? ' · enviado por correo' : ''}"><b>${t.day_offset}</b><span>${t.emailed_at ? '✉ ' : ''}${fmtDate(t.due_on)}</span></span>`).join('')}</div>`;
+    const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<span class="ds-dot ds-dot--${t.status}" title="${dotTitle(t)}">${dotInner(t)}</span>`).join('')}</div>`;
     const orders = d.orders.map((o) => `<article class="ds-order"><div class="ds-order-head"><div><strong>Compra ${fmtDate(o.ordered_on)}</strong><span class="muted ds-sub"> · llega ${fmtDate(o.arrival_date)}</span></div></div>
         <div class="ds-chips">${o.items.map((i) => `<span class="ds-chip">${i.qty > 1 ? `${i.qty}× ` : ''}${esc(i.name)}</span>`).join('')}</div>
-        <p class="r-hint ds-bvline">${o.unknown ? 'Falta el BV de algún producto de este pedido.' : `${bvf(o.bv)}`}</p>${dots(o)}</article>`).join('');
+        <p class="r-hint ds-bvline">${o.unknown ? 'Falta el BV de algún producto de este pedido.' : `${bvf(o.bv)}`}</p>${cycleLine(o)}${dots(o)}${mailSummary(o)}</article>`).join('');
     const extra = d.extra_touches.length ? `<div class="ds-extra"><h4>Toques propios</h4>${d.extra_touches.map((t) => `<div class="ds-extra-row"><span class="ds-dot ds-dot--${t.status} ds-dot--sm"></span><span>${esc(t.note || 'Toque')} <span class="muted">· ${fmtDate(t.due_on)}</span></span></div>`).join('')}</div>` : '';
     const mail = !c.email ? 'Sin correo' : (d.email_blocked ? 'Pidió no recibir correos o su correo rebotó' : `Toques por correo ${c.email_touches ? 'activados' : 'desactivados'}`);
     MX.openModal(c.full_name, `<div class="ds-cust-head"><div class="muted ds-sub">${esc(d.market_label)}${c.phone ? ` · ${esc(c.phone)}` : ''}${c.email ? ` · ${esc(c.email)}` : ''}</div>
@@ -164,11 +192,11 @@
     try {
       const d = await MX.api(`/api/distribution/customers/${id}`); state.openCustomer = d;
       const c = d.customer;
-      const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<button type="button" class="ds-dot ds-dot--${t.status}" data-ds="touch-info" data-id="${t.id}" title="${esc(t.label)} · ${fmtDate(t.due_on)}${t.emailed_at ? ' · enviado por correo' : ''}"><b>${t.day_offset}</b><span>${t.emailed_at ? '✉ ' : ''}${fmtDate(t.due_on)}</span></button>`).join('')}</div>`;
+      const dots = (o) => `<div class="ds-line">${o.touches.map((t) => `<button type="button" class="ds-dot ds-dot--${t.status}" data-ds="touch-info" data-id="${t.id}" title="${dotTitle(t)}">${dotInner(t)}</button>`).join('')}</div>`;
       const orders = d.orders.map((o) => `<article class="ds-order"><div class="ds-order-head"><div><strong>Compra ${fmtDate(o.ordered_on)}</strong><span class="muted ds-sub"> · llega ${fmtDate(o.arrival_date)}</span></div>
           <div class="ds-order-actions"><button type="button" class="gn-mini" data-ds="edit-order" data-id="${o.id}">Cambiar llegada</button><button type="button" class="gn-mini gn-mini--danger" data-ds="del-order" data-id="${o.id}">Quitar</button></div></div>
           <div class="ds-chips">${o.items.map((i) => `<span class="ds-chip">${i.qty > 1 ? `${i.qty}× ` : ''}${esc(i.name)}</span>`).join('')}</div>
-          <p class="r-hint ds-bvline">${o.unknown ? 'Falta el BV de algún producto de este pedido.' : `${bvf(o.bv)}`}</p>${dots(o)}<p class="ds-dothint muted">Toca un día para marcarlo como hecho.</p></article>`).join('');
+          <p class="r-hint ds-bvline">${o.unknown ? 'Falta el BV de algún producto de este pedido.' : `${bvf(o.bv)}`}</p>${cycleLine(o)}${dots(o)}${mailSummary(o)}<p class="ds-dothint muted">Toca un día para marcarlo como hecho.${o.email ? ' El ✉ dice qué pasó con el correo: <span class="ds-em ds-em--delivered">entregado</span>, <span class="ds-em ds-em--opened">abierto</span>, <span class="ds-em ds-em--bounced">rebotó</span>.' : ''}</p></article>`).join('');
       const extra = d.extra_touches.length ? `<div class="ds-extra"><h4>Toques propios</h4>${d.extra_touches.map((t) => `<div class="ds-extra-row"><span class="ds-dot ds-dot--${t.status} ds-dot--sm"></span><span>${esc(t.note || 'Toque')} <span class="muted">· ${fmtDate(t.due_on)}</span></span>${t.done ? '' : `<button type="button" class="gn-mini" data-ds="done" data-id="${t.id}" data-reopen="${c.id}">Hecho</button>`}<button type="button" class="gn-mini gn-mini--danger" data-ds="del-touch" data-id="${t.id}">×</button></div>`).join('')}</div>` : '';
       MX.openModal(c.full_name, `<div class="ds-cust-head"><div class="muted ds-sub">${esc(d.market_label)}${c.phone ? ` · ${esc(c.phone)}` : ''}${c.email ? ` · ${esc(c.email)}` : ''}</div>${c.notes ? `<p class="r-hint">${esc(c.notes)}</p>` : ''}
         ${mailLine(d)}
@@ -219,8 +247,18 @@
       <div class="field"><label for="dso-notes">Notas (opcional)</label><input id="dso-notes" maxlength="300" /></div>
       <div id="dso-err" class="error" hidden></div>
       <div class="gn-form-actions"><button type="submit" class="primary">Guardar pedido</button><button type="button" class="ghost-btn" data-ds="open-customer" data-id="${c.id}">Cancelar</button></div></form>`);
-    const plan = () => { const a = $('dso-arrival').value; $('ds-plan').innerHTML = a ? `<div class="ds-plan-t">Toques que se programan</div><div class="ds-line">${[1, 3, 7, 14, 21, 28].map((n) => `<span class="ds-dot ds-dot--upcoming"><b>${n}</b><span>${fmtDate(addDays(a, n))}</span></span>`).join('')}</div>` : ''; };
-    $('dso-arrival').addEventListener('input', plan); $('dso-ordered').addEventListener('input', () => { if ($('dso-arrival').value < $('dso-ordered').value) { $('dso-arrival').value = $('dso-ordered').value; plan(); } });
+    // Misma regla que el servidor: la recompra cae 5 días antes de que se le acabe el primer producto (dura × cantidad).
+    const dur = Object.fromEntries(prods.map((p) => [p.id, p.duration_days]));
+    const plan = () => {
+      const a = $('dso-arrival').value; if (!a) { $('ds-plan').innerHTML = ''; return; }
+      const f = $('ds-oform');
+      const known = [...f.querySelectorAll('[data-prod]:checked')].map((i) => { const d = dur[i.dataset.prod]; const q = parseInt(f.querySelector(`[data-qty="${i.dataset.prod}"]`).value, 10) || 1; return d ? d * q : null; }).filter(Boolean);
+      const cycle = known.length ? Math.min(...known) : null; const rd = cycle == null ? 28 : Math.max(cycle - 5, 5);
+      const days = [...[1, 3, 7, 14, 21].filter((n) => n < rd), rd];
+      $('ds-plan').innerHTML = `<div class="ds-plan-t">Toques que se programan</div><div class="ds-line">${days.map((n) => `<span class="ds-dot ds-dot--upcoming"><b>${n}</b><span>${fmtDate(addDays(a, n))}</span></span>`).join('')}</div>
+        <p class="r-hint">${cycle == null ? 'La recompra queda al día 28: aún no se sabe cuánto dura este producto.' : `Le alcanza hasta el ${fmtDate(addDays(a, cycle))} (${cycle} días): la recompra queda el día ${rd}, unos días antes de que se le acabe.`}</p>`;
+    };
+    $('dso-arrival').addEventListener('input', plan); $('ds-oform').addEventListener('change', (ev) => { if (ev.target.matches('[data-prod], [data-qty]')) plan(); }); $('ds-oform').addEventListener('input', (ev) => { if (ev.target.matches('[data-qty]')) plan(); }); $('dso-ordered').addEventListener('input', () => { if ($('dso-arrival').value < $('dso-ordered').value) { $('dso-arrival').value = $('dso-ordered').value; plan(); } });
     plan();
   }
   async function submitOrder(e) {
@@ -327,7 +365,9 @@
     const missing = c.products.reduce((a, p) => a + p.markets.filter((m) => m.bv == null).length, 0);
     return `${missing ? `<div class="gn-viewing">Faltan ${missing} valores de BV (producto y país). ${c.can_edit ? 'Escríbelos aquí: con ellos se calcula el volumen y la proyección.' : 'El Líder Supremo los carga; mientras tanto verás unidades en lugar de volumen.'}</div>` : ''}
       ${c.can_edit ? '<div class="ds-bar"><span></span><button type="button" class="ghost-btn" data-ds="new-product">Agregar producto</button></div>' : ''}
+      <p class="r-hint">${c.can_edit ? '<strong>Dura (días):</strong> cuántos días le alcanza 1 unidad a un cliente. Con ese dato el toque de recompra cae 5 días antes de que se le acabe (si compra 2, el doble). Sin dato, la recompra queda al día 28. Al cambiarlo se ajustan los toques de recompra pendientes.' : '<strong>Dura (días):</strong> cuántos días le alcanza 1 unidad a un cliente; con eso se programa el toque de recompra.'}</p>
       ${Object.entries(byCat).map(([k, list]) => `<article class="panel ds-cat-panel"><header class="panel-head"><h3>${esc(k)}</h3></header><div class="ds-cat-list">${list.map((p) => `<div class="ds-prow${p.active ? '' : ' is-off'}"><div class="ds-pname"><strong>${esc(p.name)}</strong>${p.active ? '' : '<span class="tag gray tag--xs">Oculto</span>'}</div>
+        <label class="ds-bvf ds-durf"><span>Dura (días)</span>${c.can_edit ? `<input type="number" min="7" max="365" step="1" inputmode="numeric" placeholder="—" value="${p.duration_days ?? ''}" data-dur="${p.id}" aria-label="Días que dura 1 unidad de ${esc(p.name)}" />` : `<b>${p.duration_days ? `${p.duration_days} días` : '—'}</b>`}</label>
         <div class="ds-pmk">${p.markets.map((m) => `<label class="ds-bvf"><span>${esc(c.markets[m.market] || m.market)}</span>${c.can_edit ? `<input type="number" min="0" step="0.01" inputmode="decimal" placeholder="BV" value="${m.bv ?? ''}" data-bv="${p.id}" data-market="${m.market}" />` : `<b>${m.bv == null ? 'sin BV' : bvf(m.bv)}</b>`}</label>`).join('')}</div>
         ${c.can_edit ? `<button type="button" class="gn-mini" data-ds="toggle-product" data-id="${p.id}" data-active="${p.active ? 0 : 1}">${p.active ? 'Ocultar' : 'Mostrar'}</button>` : ''}</div>`).join('')}</div></article>`).join('')}
       <p class="r-hint">Nombres tomados de bhipglobal.com (Estados Unidos y Canadá) y bhipproducts.com (Colombia y México). El BV por producto no es público.</p>`;
@@ -372,6 +412,10 @@
     if (e.target.id === 'ds-sys') { state.sys = e.target.value; await show('clientes'); return; }
     if (e.target.id === 'ds-ideal' || e.target.id === 'ds-base') { state.rates = { ideal: $('ds-ideal').value / 100, baseline: $('ds-base').value / 100 }; await loadProjection(); return; }
     if (e.target.id === 'ds-goal') { try { await MX.api('/api/distribution/goal', { method: 'PUT', body: JSON.stringify({ month_bv_goal: e.target.value }) }); await show('equipo'); } catch (err) { alert(err.message); } return; }
+    if (e.target.dataset && e.target.dataset.dur) {
+      try { const r = await MX.api(`/api/distribution/catalog/${e.target.dataset.dur}/duration`, { method: 'PUT', body: JSON.stringify({ duration_days: e.target.value }) }); e.target.classList.add('is-saved'); setTimeout(() => e.target.classList.remove('is-saved'), 900); if (r.rescheduled) toast(`${r.rescheduled} ${r.rescheduled === 1 ? 'toque de recompra se reprogramó' : 'toques de recompra se reprogramaron'}`); }
+      catch (err) { alert(err.message); } return;
+    }
     if (e.target.dataset && e.target.dataset.bv) { try { await MX.api(`/api/distribution/catalog/${e.target.dataset.bv}/bv`, { method: 'PUT', body: JSON.stringify({ market: e.target.dataset.market, bv: e.target.value }) }); e.target.classList.add('is-saved'); setTimeout(() => e.target.classList.remove('is-saved'), 900); } catch (err) { alert(err.message); } }
   });
   document.addEventListener('click', async (e) => {
@@ -410,6 +454,7 @@
         await openCustomer(state.openCustomer.customer.id); refreshList();
       }
       if (a === 'done') { await MX.api(`/api/distribution/touches/${id}/done`, { method: 'POST', body: '{}' }); toast('Toque hecho'); if (t.dataset.reopen) await openCustomer(parseInt(t.dataset.reopen, 10)); refreshList(); }
+      if (a === 'warm-seen') { await MX.api(`/api/distribution/touches/${id}/warm-seen`, { method: 'POST', body: '{}' }); toast('Listo'); refreshList(); }
       if (a === 'snooze') { await MX.api(`/api/distribution/touches/${id}`, { method: 'PATCH', body: JSON.stringify({ due_on: addDays(todayLocal(), 1) }) }); toast('Pasó a mañana'); refreshList(); }
       if (a === 'copy') {
         const card = t.closest('.ds-touch'); const text = card.querySelector('.ds-msg').textContent;

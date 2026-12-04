@@ -24,6 +24,14 @@ const STALE_DAYS = 7;                                       // un toque con más
 const MAX_ITEMS = 20;
 const DEFAULT_RATES = { ideal: 0.6, baseline: 0.25 };       // supuestos de recompra mensual (editables por la persona)
 const MIN_OBSERVED = 15;                                    // pedidos mínimos por grupo para usar la tasa real
+// Recompra según el producto: el toque de recompra (day_offset 28) se programa LEAD_DAYS antes de que se le acabe
+// el producto (lo que dura 1 unidad × cantidad; si compró varios, el primero que se acaba). Sin dato: día 28.
+const REORDER_DAY = 28;
+const LEAD_DAYS = 5;                                        // un pedido nuevo toma unos días en llegar
+const MIN_CYCLE = 7;
+const MAX_CYCLE = 365;
+const MIN_REORDER = 5;
+const WARM_DAYS = 3;                                        // «Abrieron tu correo»: aperturas y clics de los últimos 3 días
 
 function ensureSchema() {
   db.exec(`
@@ -70,6 +78,21 @@ function ensureSchema() {
   addColumn('dist_touches', 'email_attempts', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('dist_touches', 'email_error', 'TEXT');
   addColumn('dist_touches', 'custom_message', 'TEXT');                          // texto de WhatsApp ajustado para este toque
+  // Seguimiento del correo de cada toque (lo actualiza el aviso de Resend: utils/seguimiento_webhook.js).
+  addColumn('dist_touches', 'resend_id', 'TEXT');
+  addColumn('dist_touches', 'delivered_at', 'TEXT');
+  addColumn('dist_touches', 'opened_at', 'TEXT');
+  addColumn('dist_touches', 'open_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('dist_touches', 'clicked_at', 'TEXT');
+  addColumn('dist_touches', 'click_count', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('dist_touches', 'bounced_at', 'TEXT');
+  addColumn('dist_touches', 'bounce_type', 'TEXT');
+  addColumn('dist_touches', 'complained_at', 'TEXT');
+  addColumn('dist_touches', 'warm_seen_at', 'TEXT');                            // «ya le escribí» en «Abrieron tu correo»
+  db.exec('CREATE INDEX IF NOT EXISTS idx_dist_touches_resend ON dist_touches(resend_id)');
+  // Recompra según el producto: cuántos días dura 1 unidad (lo define el Líder Supremo) y el ciclo de cada pedido.
+  addColumn('dist_products', 'duration_days', 'INTEGER');
+  addColumn('dist_orders', 'cycle_days', 'INTEGER');                            // null = sin dato: recompra al día 28
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_dist_customers_unsub ON dist_customers(unsub_token)');
   db.prepare('SELECT id FROM dist_customers WHERE unsub_token IS NULL').all()
     .forEach((r) => db.prepare('UPDATE dist_customers SET unsub_token = ? WHERE id = ?').run(newToken(), r.id));
@@ -123,7 +146,25 @@ function catalog(includeInactive = false) {
   const prods = db.prepare(`SELECT * FROM dist_products ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY sort, name`).all();
   const mk = {};
   db.prepare('SELECT * FROM dist_product_markets').all().forEach((r) => { (mk[r.product_id] = mk[r.product_id] || []).push({ market: r.market, bv: r.bv }); });
-  return prods.map((p) => ({ id: p.id, name: p.name, category: p.category, active: !!p.active, markets: (mk[p.id] || []).sort((a, b) => a.market.localeCompare(b.market)) }));
+  return prods.map((p) => ({ id: p.id, name: p.name, category: p.category, active: !!p.active, duration_days: p.duration_days == null ? null : p.duration_days, markets: (mk[p.id] || []).sort((a, b) => a.market.localeCompare(b.market)) }));
+}
+// Días que dura 1 unidad del producto. Al cambiarlo se recalcula la recompra de los pedidos que lo incluyen
+// (solo el toque de recompra que aún no se hace ni se envió).
+function setDuration(productId, raw) {
+  const v = raw === '' || raw == null ? null : Number(raw);
+  if (v !== null && (!Number.isInteger(v) || v < MIN_CYCLE || v > MAX_CYCLE)) return { error: `Escribe un número entero de días, entre ${MIN_CYCLE} y ${MAX_CYCLE}.` };
+  const r = db.prepare('UPDATE dist_products SET duration_days = ? WHERE id = ?').run(v, productId);
+  if (!r.changes) return { error: 'Producto no encontrado.', status: 404 };
+  let moved = 0;
+  db.transaction(() => {
+    db.prepare('SELECT DISTINCT o.id, o.arrival_date FROM dist_orders o JOIN dist_order_items i ON i.order_id = o.id WHERE i.product_id = ?').all(productId).forEach((o) => {
+      const cycle = orderCycle(o.id);
+      db.prepare('UPDATE dist_orders SET cycle_days = ? WHERE id = ?').run(cycle, o.id);
+      moved += db.prepare('UPDATE dist_touches SET due_on = ? WHERE order_id = ? AND day_offset = ? AND done_at IS NULL AND emailed_at IS NULL')
+        .run(ymdAdd(o.arrival_date, reorderDay(cycle)), o.id, REORDER_DAY).changes;
+    });
+  })();
+  return { ok: true, duration_days: v, rescheduled: moved };
 }
 function setBv(productId, market, bvRaw) {
   if (!MARKETS[market]) return { error: 'Mercado no válido.' };
@@ -151,9 +192,24 @@ function setProductActive(productId, active) {
 }
 const bvOf = (productId, market) => { const r = db.prepare('SELECT bv FROM dist_product_markets WHERE product_id = ? AND market = ?').get(productId, market); return r ? r.bv : undefined; };
 
+// Para mostrar: hasta cuándo le alcanza el producto y cuándo toca la recompra.
+const cycleInfo = (o) => ({ cycle_days: o.cycle_days == null ? null : o.cycle_days, runs_out_on: o.cycle_days == null ? null : ymdAdd(o.arrival_date, o.cycle_days), reorder_on: ymdAdd(o.arrival_date, reorderDay(o.cycle_days)) });
+// Ciclo de un pedido: días hasta que se le acaba el primer producto (dura × cantidad). null si ningún producto tiene dato.
+function cycleOf(items) {
+  const known = items.filter((i) => i.duration_days != null).map((i) => i.duration_days * i.qty);
+  return known.length ? Math.min(...known) : null;
+}
+const orderCycle = (orderId) => cycleOf(db.prepare('SELECT i.qty, p.duration_days FROM dist_order_items i JOIN dist_products p ON p.id = i.product_id WHERE i.order_id = ?').all(orderId));
+// Día (desde la llegada) del toque de recompra.
+const reorderDay = (cycle) => (cycle == null ? REORDER_DAY : Math.max(cycle - LEAD_DAYS, MIN_REORDER));
+// Toques del pedido: los del protocolo que caen antes de la recompra, y la recompra.
+const planFor = (cycle) => { const rd = reorderDay(cycle); return [...TOUCH_DAYS.filter((d) => d !== REORDER_DAY && d < rd).map((d) => [d, d]), [REORDER_DAY, rd]]; };
+
 // ─────── Fechas ───────
 const tzOf = (userId) => B.brandOfUser(userId).tz;
 const todayOf = (userId, now = new Date()) => localDate(now, tzOf(userId));
+// Fecha local (YYYY-MM-DD) de un datetime UTC de SQLite.
+const localDayOf = (s, tz) => { const t = Date.parse(`${String(s).replace(' ', 'T')}Z`); return s && Number.isFinite(t) ? new Date(t + tz * 3600e3).toISOString().slice(0, 10) : null; };
 function ymdAdd(ymd, n) { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 const validYmd = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
 function monthRange(today) { const [y, m] = today.split('-').map(Number); const last = new Date(Date.UTC(y, m, 0)).getUTCDate(); const p = (x) => String(x).padStart(2, '0'); return { from: `${y}-${p(m)}-01`, to: `${y}-${p(m)}-${p(last)}`, label: `${y}-${p(m)}` }; }
@@ -230,6 +286,7 @@ function customersOf(owner, q = '', now = new Date()) {
       last_products: lastItems.map((i) => `${i.qty > 1 ? `${i.qty}× ` : ''}${i.name}`),
       active: !!last && last.ordered_on >= cutoff, next_touch: nt[c.id] || null,
       overdue: !!nt[c.id] && nt[c.id] < today,
+      runs_out_on: last && last.cycle_days != null ? ymdAdd(last.arrival_date, last.cycle_days) : null,
     };
   });
 }
@@ -253,7 +310,7 @@ function allCustomers(viewer, { q = '', systemId = null } = {}, now = new Date()
     .filter((c) => !term || [c.full_name, c.phone, c.email, c.owner_name, c.owner_code].some((v) => String(v || '').toLowerCase().includes(term)));
   const items = db.prepare('SELECT i.qty, p.name FROM dist_order_items i JOIN dist_products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id');
   const tz = tzOf(viewer); // created_at está en UTC: se muestra la fecha local
-  const localDay = (s) => { const t = Date.parse(`${String(s).replace(' ', 'T')}Z`); return Number.isFinite(t) ? new Date(t + tz * 3600e3).toISOString().slice(0, 10) : null; };
+  const localDay = (s) => localDayOf(s, tz);
   const list = rows.slice(0, ALL_LIMIT).map((c) => ({
     id: c.id, full_name: c.full_name, phone: c.phone, email: c.email, email_touches: !!c.email_touches, market: c.market,
     created_at: c.created_at, created_on: c.created_at ? localDay(c.created_at) : null, owner_name: c.owner_name, owner_code: c.owner_code, system_name: c.system_name || null,
@@ -286,7 +343,14 @@ function customerDetail(owner, id, now = new Date()) {
   const ownerName = ownerCtx(owner);
   const orders = db.prepare('SELECT * FROM dist_orders WHERE customer_id = ? ORDER BY ordered_on DESC, id DESC').all(id).map((o) => {
     const items = orderItems(o.id, c.market);
-    return { ...o, items, ...orderBv(items), touches: db.prepare('SELECT * FROM dist_touches WHERE order_id = ? ORDER BY due_on, id').all(o.id).map((t) => decorate(t, c, items, today, ownerName)) };
+    const touches = db.prepare('SELECT * FROM dist_touches WHERE order_id = ? ORDER BY due_on, id').all(o.id).map((t) => decorate(t, c, items, today, ownerName, o.cycle_days));
+    const mailed = touches.filter((t) => t.email_status);
+    const email = mailed.length ? {
+      sent: mailed.length, delivered: mailed.filter((t) => t.delivered_at || t.opened_at || t.clicked_at).length,
+      opened: mailed.filter((t) => t.opened_at || t.clicked_at).length, clicked: mailed.filter((t) => t.clicked_at).length,
+      bounced: mailed.filter((t) => t.bounced_at).length,
+    } : null;
+    return { ...o, items, ...orderBv(items), ...cycleInfo(o), touches, email };
   });
   const extra = db.prepare('SELECT * FROM dist_touches WHERE customer_id = ? AND order_id IS NULL ORDER BY due_on, id').all(id).map((t) => decorate(t, c, [], today, ownerName));
   return { customer: c, orders, extra_touches: extra, market_label: MARKETS[c.market], today, email_blocked: !!c.email && isSuppressed(c.email) };
@@ -312,14 +376,16 @@ function addOrder(owner, customerId, input, now = new Date()) {
     const p = db.prepare('SELECT id, active FROM dist_products WHERE id = ?').get(pid);
     const bv = bvOf(pid, c.market);
     if (!p || !p.active || bv === undefined) return { error: `Ese producto no se vende en ${MARKETS[c.market]}.` };
-    seen.add(pid); items.push({ pid, qty, bv });
+    seen.add(pid); items.push({ pid, qty, bv, duration_days: db.prepare('SELECT duration_days FROM dist_products WHERE id = ?').get(pid).duration_days });
   }
+  const cycle = cycleOf(items);
   let id;
   db.transaction(() => {
-    id = db.prepare('INSERT INTO dist_orders (customer_id, owner_id, ordered_on, arrival_date, notes) VALUES (?, ?, ?, ?, ?)').run(customerId, owner, ordered, arrival, cleanText(input.notes, 300) || null).lastInsertRowid;
+    id = db.prepare('INSERT INTO dist_orders (customer_id, owner_id, ordered_on, arrival_date, notes, cycle_days) VALUES (?, ?, ?, ?, ?, ?)').run(customerId, owner, ordered, arrival, cleanText(input.notes, 300) || null, cycle).lastInsertRowid;
     items.forEach((i) => db.prepare('INSERT INTO dist_order_items (order_id, product_id, qty, bv_each) VALUES (?, ?, ?, ?)').run(id, i.pid, i.qty, i.bv));
     // Pedidos viejos (se registran con retraso): solo se programan los toques que aún tienen sentido (no más de 7 días de atraso).
-    TOUCH_DAYS.filter((d) => ymdAdd(arrival, d) >= ymdAdd(today, -STALE_DAYS)).forEach((d) => db.prepare('INSERT INTO dist_touches (owner_id, customer_id, order_id, day_offset, due_on) VALUES (?, ?, ?, ?, ?)').run(owner, customerId, id, d, ymdAdd(arrival, d)));
+    // La recompra cae unos días antes de que se le acabe el producto (según lo que dura cada producto).
+    planFor(cycle).filter(([, at]) => ymdAdd(arrival, at) >= ymdAdd(today, -STALE_DAYS)).forEach(([d, at]) => db.prepare('INSERT INTO dist_touches (owner_id, customer_id, order_id, day_offset, due_on) VALUES (?, ?, ?, ?, ?)').run(owner, customerId, id, d, ymdAdd(arrival, at)));
   })();
   return { order: db.prepare('SELECT * FROM dist_orders WHERE id = ?').get(id) };
 }
@@ -331,7 +397,7 @@ function updateOrder(owner, orderId, input) {
     db.prepare('UPDATE dist_orders SET arrival_date = ?, notes = ? WHERE id = ?').run(arrival, input.notes !== undefined ? (cleanText(input.notes, 300) || null) : o.notes, orderId);
     // Si cambia la llegada, los toques que aún no se hacen se reprograman.
     db.prepare('SELECT id, day_offset FROM dist_touches WHERE order_id = ? AND done_at IS NULL AND day_offset IS NOT NULL').all(orderId)
-      .forEach((t) => db.prepare('UPDATE dist_touches SET due_on = ? WHERE id = ?').run(ymdAdd(arrival, t.day_offset), t.id));
+      .forEach((t) => db.prepare('UPDATE dist_touches SET due_on = ? WHERE id = ?').run(ymdAdd(arrival, t.day_offset === REORDER_DAY ? reorderDay(o.cycle_days) : t.day_offset), t.id));
   })();
   return { ok: true };
 }
@@ -360,13 +426,29 @@ function suggestion(touch, customer, items, oc) {
 }
 const validEmail = (e) => !!e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const isSuppressed = (email) => { try { return !!db.prepare('SELECT 1 FROM seguimiento_bajas WHERE email = ?').get(String(email || '').toLowerCase()); } catch (e) { return false; } };
-function decorate(t, customer, items, today, oc) {
+// Estado del último correo del toque: el más fuerte que avisó Resend.
+function emailStatus(t) {
+  if (!t.emailed_at) return null;
+  if (t.complained_at) return 'complained';
+  if (t.bounced_at) return 'bounced';
+  if (t.clicked_at) return 'clicked';
+  if (t.opened_at) return 'opened';
+  if (t.delivered_at) return 'delivered';
+  return 'sent';
+}
+// Día del protocolo que se muestra: la recompra cae según lo que dura el producto (si hay dato).
+const shownDay = (t, cycle) => (t.day_offset === REORDER_DAY ? reorderDay(cycle) : t.day_offset);
+function decorate(t, customer, items, today, oc, cycle = null) {
   const done = !!t.done_at;
   const canEmail = validEmail(customer.email) && !isSuppressed(customer.email);
+  const day = shownDay(t, cycle);
   return {
-    id: t.id, order_id: t.order_id, customer_id: t.customer_id, day_offset: t.day_offset, due_on: t.due_on, note: t.note, done, done_at: t.done_at,
+    id: t.id, order_id: t.order_id, customer_id: t.customer_id, day_offset: t.day_offset, day, due_on: t.due_on, note: t.note, done, done_at: t.done_at,
     done_via: t.done_via || null, emailed_at: t.emailed_at || null, can_email: canEmail, email_auto: canEmail && !!customer.email_touches,
-    custom: t.day_offset == null, label: t.day_offset == null ? 'Toque propio' : M.labelFor(t.day_offset),
+    email_status: emailStatus(t), delivered_at: t.delivered_at || null, opened_at: t.opened_at || null, open_count: t.open_count || 0,
+    clicked_at: t.clicked_at || null, click_count: t.click_count || 0, bounced_at: t.bounced_at || null, bounce_type: t.bounce_type || null,
+    custom: t.day_offset == null,
+    label: t.day_offset == null ? 'Toque propio' : (t.day_offset === REORDER_DAY && day !== REORDER_DAY ? `Día ${day} · Recompra` : M.labelFor(t.day_offset)),
     status: done ? 'done' : (t.due_on < today ? 'overdue' : (t.due_on === today ? 'today' : 'upcoming')),
     message: t.custom_message || suggestion(t, customer, items, oc), edited: !!t.custom_message,
   };
@@ -442,18 +524,59 @@ function deleteTouch(owner, id) {
 function today(owner, now = new Date()) {
   const t = todayOf(owner, now); const horizon = ymdAdd(t, 7);
   const rows = db.prepare(`
-    SELECT t.*, c.full_name, c.phone, c.market, c.email, c.email_touches FROM dist_touches t JOIN dist_customers c ON c.id = t.customer_id
+    SELECT t.*, c.full_name, c.phone, c.market, c.email, c.email_touches, o.cycle_days FROM dist_touches t JOIN dist_customers c ON c.id = t.customer_id
+    LEFT JOIN dist_orders o ON o.id = t.order_id
     WHERE t.owner_id = ? AND t.done_at IS NULL AND c.archived = 0 AND t.due_on <= ? ORDER BY t.due_on, t.id`).all(owner, horizon);
   const itemsCache = {};
   const ownerName = ownerCtx(owner);
   const out = rows.map((r) => {
     const key = r.order_id || 0;
     if (!(key in itemsCache)) itemsCache[key] = r.order_id ? orderItems(r.order_id, r.market) : [];
-    const d = decorate(r, { full_name: r.full_name, email: r.email, email_touches: r.email_touches }, itemsCache[key], t, ownerName);
+    const d = decorate(r, { full_name: r.full_name, email: r.email, email_touches: r.email_touches }, itemsCache[key], t, ownerName, r.cycle_days);
     return { ...d, customer_name: r.full_name, phone: r.phone, market: r.market, products: itemsCache[key].map((i) => i.name) };
   });
   const doneToday = db.prepare("SELECT COUNT(*) AS c FROM dist_touches WHERE owner_id = ? AND date(done_at, ?) = ?").get(owner, `${tzOf(owner)} hours`, t).c;
-  return { today: t, overdue: out.filter((x) => x.status === 'overdue'), due_today: out.filter((x) => x.status === 'today'), upcoming: out.filter((x) => x.status === 'upcoming'), done_today: doneToday };
+  return { today: t, overdue: out.filter((x) => x.status === 'overdue'), due_today: out.filter((x) => x.status === 'today'), upcoming: out.filter((x) => x.status === 'upcoming'), done_today: doneToday, warm: warmLeads(owner, ownerName), email_stats: emailStats(owner) };
+}
+
+// «Abrieron tu correo»: clientes que abrieron (o tocaron un enlace de) un correo de toque en los últimos días y a los que
+// todavía no les escribiste. Un buen momento para escribirles por WhatsApp. Un cliente aparece una sola vez (su correo más reciente).
+function warmLeads(owner, oc) {
+  const rows = db.prepare(`
+    SELECT t.*, c.full_name, c.phone, c.market, c.email, c.email_touches, o.cycle_days FROM dist_touches t
+    JOIN dist_customers c ON c.id = t.customer_id LEFT JOIN dist_orders o ON o.id = t.order_id
+    WHERE t.owner_id = ? AND c.archived = 0 AND t.warm_seen_at IS NULL AND t.bounced_at IS NULL AND t.complained_at IS NULL
+      AND COALESCE(t.clicked_at, t.opened_at) >= datetime('now', ?)
+    ORDER BY COALESCE(t.clicked_at, t.opened_at) DESC, t.id DESC`).all(owner, `-${WARM_DAYS} days`);
+  const seen = new Set(); const out = [];
+  rows.forEach((r) => {
+    if (seen.has(r.customer_id)) return; seen.add(r.customer_id);
+    const items = r.order_id ? orderItems(r.order_id, r.market) : [];
+    const d = decorate(r, { full_name: r.full_name, email: r.email, email_touches: r.email_touches }, items, '9999-12-31', oc, r.cycle_days);
+    const first = M.firstName(r.full_name); const prod = M.describe(items).ref;
+    out.push({ ...d, customer_name: r.full_name, phone: r.phone, market: r.market, products: items.map((i) => i.name), seen_on: localDayOf(r.clicked_at || r.opened_at, tzOf(owner)),
+      // Mensaje de WhatsApp neutral: no menciona que abrió el correo.
+      message: `Hola ${first || ''}, ¿cómo vas con ${prod}? Si tienes alguna duda o quieres ajustar algo, escríbeme por aquí y lo vemos.`.replace('Hola ,', 'Hola,') });
+  });
+  return out;
+}
+function markWarmSeen(owner, touchId) {
+  const t = touchOf(owner, touchId); if (!t) return { error: 'Toque no encontrado.', status: 404 };
+  // Se marcan todos los correos recientes del mismo cliente, para que no vuelva a aparecer por otro toque.
+  db.prepare("UPDATE dist_touches SET warm_seen_at = datetime('now') WHERE customer_id = ? AND owner_id = ? AND warm_seen_at IS NULL AND emailed_at IS NOT NULL").run(t.customer_id, owner);
+  return { ok: true };
+}
+
+// Correos de toques de los últimos 30 días: enviados, entregados, abiertos, con clic y rebotados.
+function emailStats(owner, days = 30) {
+  const r = db.prepare(`SELECT COUNT(*) AS sent,
+      SUM(CASE WHEN delivered_at IS NOT NULL OR opened_at IS NOT NULL OR clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS delivered,
+      SUM(CASE WHEN opened_at IS NOT NULL OR clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS opened,
+      SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS clicked,
+      SUM(CASE WHEN bounced_at IS NOT NULL THEN 1 ELSE 0 END) AS bounced
+    FROM dist_touches WHERE owner_id = ? AND emailed_at >= datetime('now', ?)`).get(owner, `-${days} days`);
+  const n = (v) => v || 0;
+  return { days, sent: n(r.sent), delivered: n(r.delivered), opened: n(r.opened), clicked: n(r.clicked), bounced: n(r.bounced), tracked: !!process.env.RESEND_WEBHOOK_SECRET };
 }
 
 // ─────── Metas ───────
@@ -578,7 +701,7 @@ function projection(owner, opts = {}, now = new Date()) {
 
 module.exports = {
   MARKETS, TOUCH_DAYS, TOUCH_LABEL: M.TOUCH_LABEL, ACTIVE_WINDOW_DAYS,
-  catalog, setBv, addProduct, setProductActive,
+  catalog, setBv, setDuration, addProduct, setProductActive, markWarmSeen, emailStats, REORDER_DAY, LEAD_DAYS,
   customersOf, customerDetail, allCustomers, customerDetailAny, addCustomer, updateCustomer, archiveCustomer,
   addOrder, updateOrder, deleteOrder, addTouch, updateTouch, doneTouch, deleteTouch,
   today, setGoal, overview, projection, defaultMarket,

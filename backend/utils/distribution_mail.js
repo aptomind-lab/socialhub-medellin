@@ -74,6 +74,7 @@ async function sendTouchEmail(touchId, { ownerId = null, subject, body } = {}) {
   const brand = B.brandOfUser(ctx.t.owner_id);
   const url = unsubUrl(ctx.c.unsub_token);
   const ownerMail = D.validEmail(ctx.owner.email) ? ctx.owner.email : null;
+  let messageId = null;
   try {
     const r = await sendViaResend({
       to: ctx.c.email, from: brand.from, subject: subj, replyTo: ownerMail || undefined,
@@ -81,13 +82,16 @@ async function sendTouchEmail(touchId, { ownerId = null, subject, body } = {}) {
       text: `${text}\n\n—\nSi no quieres recibir más mensajes: ${url}\n${FOOTER}`,
     });
     if (r && r.skipped) throw new Error('El correo no está configurado en el servidor.');
+    messageId = (r && r.messageId) || null;
   } catch (err) {
     db.prepare('UPDATE dist_touches SET email_attempts = email_attempts + 1, email_error = ? WHERE id = ?').run(String(err.message || err).slice(0, 300), touchId);
     return { error: 'No se pudo enviar el correo. Inténtalo de nuevo en unos minutos.', detail: String(err.message || err) };
   }
-  // El correo cierra el toque, salvo que ya estuviera hecho por otro canal.
-  db.prepare(`UPDATE dist_touches SET emailed_at = datetime('now'), email_error = NULL,
-    done_via = CASE WHEN done_at IS NULL THEN 'email' ELSE done_via END, done_at = COALESCE(done_at, datetime('now')) WHERE id = ?`).run(touchId);
+  // El correo cierra el toque, salvo que ya estuviera hecho por otro canal. Se guarda el id de Resend para seguir
+  // entregado / abierto / clic / rebote (al reenviar, se sigue el correo nuevo).
+  db.prepare(`UPDATE dist_touches SET emailed_at = datetime('now'), email_error = NULL, resend_id = ?,
+    delivered_at = NULL, opened_at = NULL, open_count = 0, clicked_at = NULL, click_count = 0, bounced_at = NULL, bounce_type = NULL, complained_at = NULL, warm_seen_at = NULL,
+    done_via = CASE WHEN done_at IS NULL THEN 'email' ELSE done_via END, done_at = COALESCE(done_at, datetime('now')) WHERE id = ?`).run(messageId, touchId);
   return { ok: true };
 }
 
