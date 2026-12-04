@@ -1902,7 +1902,7 @@
     cachedProductiveLeaders = data.users.filter(isMesaOwner);
     cachedUsersList = data.users;
     renderUsersTable();
-    if (me.role === 'lider_supremo') { renderUserStats($('users-stats')); loadAnnouncements(); loadBackups(); }
+    if (me.role === 'lider_supremo') { renderUserStats($('users-stats')); loadAnnouncements(); loadBackups(); loadOps(); }
   }
 
   // ============ Líder Supremo: cifras de usuarios y correo a todos ============
@@ -1958,6 +1958,35 @@
     const b = e.target; b.disabled = true; const t = b.textContent; b.textContent = 'Haciendo la copia…';
     try { const r = await api('/api/backups/run', { method: 'POST' }); renderBackups(r); alert(r.run.status === 'failed' ? `La copia falló: ${r.run.error || ''}` : `Copia lista (${fmtSize(r.run.size_bytes)}, ${r.run.users} usuarios)${r.run.remote ? ' y guardada fuera del servidor.' : (r.run.remote_error ? '. No se pudo subir fuera del servidor: revisa la configuración.' : '. Quedó en el servidor.')}`); }
     catch (err) { alert(err.message); }
+    b.disabled = false; b.textContent = t;
+  });
+
+  // ─── Alertas del sistema (solo Líder Supremo) ───
+  const OPS_SEV = { critical: '<span class="tag red">Crítica</span>', warning: '<span class="tag gold">Aviso</span>' };
+  function renderOps(d) {
+    $('ops-panel').hidden = false;
+    const to = d.recipients.length
+      ? `Llegan por correo a <strong>${d.recipients.map(escHtml).join(', ')}</strong>${d.recipients_source === 'env' ? ' (variable ALERT_EMAILS)' : ''}, a la campana de notificaciones y como aviso en tu celular si lo tienes activado.`
+      : '<span class="tag red">Sin correo</span> Ningún Líder Supremo tiene correo registrado: las alertas solo llegan a la campana. Agrega tu correo en tu perfil o define ALERT_EMAILS en Railway.';
+    const open = d.open.length
+      ? `<div class="ops-list">${d.open.map((a) => `<div class="ops-item">${OPS_SEV[a.severity] || OPS_SEV.warning} <strong>${escHtml(a.title)}</strong> <span class="muted">· desde ${escHtml(fmtUtc(a.first_at))}${a.count > 1 ? ` · ${a.count} veces` : ''}</span>${a.detail ? `<div class="ops-detail">${escHtml(a.detail)}</div>` : ''}</div>`).join('')}</div>`
+      : '<p style="font-size:14px;"><span class="tag green">Todo en orden</span> No hay problemas abiertos.</p>';
+    const hist = d.recent.length ? `<details class="ops-hist"><summary>Últimas alertas</summary><div class="table-wrap"><table class="table"><thead><tr><th>Fecha</th><th>Alerta</th><th>Estado</th></tr></thead><tbody>${d.recent.map((a) => `<tr><td>${escHtml(fmtUtc(a.first_at))}</td><td>${escHtml(a.title)}${a.count > 1 ? ` <span class="muted">(${a.count})</span>` : ''}</td><td>${['test', 'crash'].includes(a.kind) ? '<span class="tag gray">Avisada</span>' : a.resolved_at ? '<span class="tag gray">Resuelta</span>' : '<span class="tag gold">Abierta</span>'}</td></tr>`).join('')}</tbody></table></div></details>` : '';
+    $('ops-body').innerHTML = `<p class="hint" style="margin-top:0;">La plataforma se revisa sola cada 5 minutos y te avisa si falla la copia de seguridad, si el disco se está llenando, si hay errores internos seguidos, si los correos dejan de enviarse o si el servidor se reinicia por un error. Cuando el problema se resuelve, también te avisa.</p>
+      <p style="font-size:14px;">${to}</p>
+      ${open}
+      ${d.disk_used != null ? `<p class="muted" style="font-size:13px;">Disco de datos: ${escHtml(d.disk_used)}% usado.</p>` : ''}
+      ${hist}`;
+  }
+  async function loadOps() { try { renderOps(await api('/api/ops')); } catch (e) { /* silencioso */ } }
+  document.addEventListener('click', async (e) => {
+    if (e.target.id !== 'ops-test') return;
+    const b = e.target; b.disabled = true; const t = b.textContent; b.textContent = 'Enviando…';
+    try {
+      const r = await api('/api/ops/test', { method: 'POST' }); renderOps(r);
+      const x = r.result || {};
+      alert(x.email === 'enviado' ? `Alerta de prueba enviada a ${r.recipients.join(', ')}. Revisa tu correo (y la carpeta de spam) y la campana.` : `La alerta llegó a la campana, pero el correo no se envió: ${x.email || 'desconocido'}.`);
+    } catch (err) { alert(err.message); }
     b.disabled = false; b.textContent = t;
   });
 

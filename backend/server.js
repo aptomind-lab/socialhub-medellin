@@ -31,7 +31,17 @@ app.use('/landing', express.static(path.join(__dirname, '..', 'landing')));
 app.use('/dashboard', express.static(path.join(__dirname, '..', 'dashboard')));
 app.use('/scanner', express.static(path.join(__dirname, '..', 'scanner')));
 
-app.get('/health', (req, res) => res.json({ ok: true, ts: new Date().toISOString() }));
+// Salud: también confirma que la base responde (lo usan Railway en cada deploy y el monitor externo de caídas).
+app.get('/health', (req, res) => {
+  try { require('./db').prepare('SELECT 1').get(); } catch (e) { return res.status(503).json({ ok: false, error: 'db' }); }
+  res.json({ ok: true, ts: new Date().toISOString() });
+});
+
+// Alertas de operación: errores 500 en ráfaga avisan al Líder Supremo (ver utils/ops_alerts.js).
+app.use((req, res, next) => {
+  res.on('finish', () => { if (res.statusCode >= 500) { try { require('./utils/ops_alerts').recordError(req.method, req.originalUrl || req.path, res.locals.errorMessage); } catch (e) { /* secundario */ } } });
+  next();
+});
 app.use('/api', security.apiLimiter);
 
 // Gate de onboarding: si el cliente trae un token válido pero el usuario
@@ -86,6 +96,7 @@ app.use('/api/distribution', require('./routes/distribution'));
 app.use('/api/tour', require('./routes/tour'));
 app.use('/api/announcements', require('./routes/announcements'));
 app.use('/api/backups', require('./routes/backups'));
+app.use('/api/ops', require('./routes/ops'));
 require('./utils/usage').backfillOnce();
 
 app.get('/g/:token', security.publicLimiter, (req, res) => {
@@ -174,6 +185,10 @@ catch (e) { console.error('[distribución] no pudo iniciar el envío de correos:
 try { require('./utils/backup').startScheduler(); }
 catch (e) { console.error('[copia] no pudo iniciar la copia diaria:', e.message); }
 
+// Alertas de operación: revisa copias, disco y errores cada 5 minutos y avisa al Líder Supremo.
+try { const ops = require('./utils/ops_alerts'); ops.installCrashHandlers(); ops.startScheduler(); }
+catch (e) { console.error('[alertas] no pudo iniciar:', e.message); }
+
 // Juego: recordatorios de racha, avisos de liga y cierre semanal de ligas.
 try { require('./utils/gam_push').startScheduler(); }
 catch (e) { console.error('[avisos] no pudo iniciar el programador:', e.message); }
@@ -185,6 +200,7 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'La solicitud es demasiado grande' });
   if (err && (err.type === 'entity.parse.failed' || err instanceof SyntaxError)) return res.status(400).json({ error: 'Solicitud no válida' });
   console.error('[error]', req.method, req.path, err && err.message);
+  res.locals.errorMessage = err && err.message;
   return res.status(500).json({ error: 'Error interno' });
 });
 

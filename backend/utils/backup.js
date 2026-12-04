@@ -30,6 +30,7 @@ const Database = require('better-sqlite3');
 const db = require('../db');
 
 const KEEP_LOCAL = 7;
+const OPS = (fn, ...args) => { try { require('./ops_alerts')[fn](...args); } catch (e) { /* las alertas son secundarias */ } };
 const MAGIC = Buffer.from('SHB1');        // formato del archivo cifrado: SHB1 | sal(16) | iv(12) | datos | tag(16)
 const HOUR_UTC = Number.isInteger(parseInt(process.env.BACKUP_HOUR_UTC, 10)) ? parseInt(process.env.BACKUP_HOUR_UTC, 10) : 8;
 
@@ -122,13 +123,18 @@ async function runBackup(trigger = 'auto') {
         console.error('[copia] no se pudo subir fuera del servidor:', e.message);
       }
     }
-    const remoteFailed = cfg.ready && !db.prepare('SELECT remote_key FROM backup_runs WHERE id = ?').get(id).remote_key;
+    const after = db.prepare('SELECT remote_key, remote_error FROM backup_runs WHERE id = ?').get(id);
+    const remoteFailed = cfg.ready && !after.remote_key;
     db.prepare("UPDATE backup_runs SET status = ?, finished_at = datetime('now') WHERE id = ?").run(remoteFailed ? 'partial' : 'ok', id);
+    OPS('resolve', 'backup_failed'); OPS('resolve', 'backup_stale');
+    if (remoteFailed) OPS('raise', 'backup_remote', { title: 'La copia de hoy no se pudo subir fuera del servidor', detail: `La copia quedó guardada en el servidor, pero no en Cloudflare R2. Error:\n${after.remote_error || 'desconocido'}\n\nRevisa las variables BACKUP_S3_* en Railway y el token de R2.` });
+    else if (cfg.ready) OPS('resolve', 'backup_remote');
     console.log(`[copia] ${path.basename(gz)} · ${(size / 1024).toFixed(0)} KB · ${users} usuarios${cfg.ready ? (remoteFailed ? ' · NO se subió' : ' · subida fuera del servidor') : ' · solo local'}`);
   } catch (e) {
     try { if (fs.existsSync(raw)) fs.unlinkSync(raw); } catch (er) { /* sigue */ }
     db.prepare("UPDATE backup_runs SET status = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?").run(String(e.message || e).slice(0, 300), id);
     console.error('[copia] falló:', e.message);
+    OPS('raise', 'backup_failed', { title: 'La copia de seguridad falló', detail: `Intento ${trigger === 'manual' ? 'manual' : 'automático'} del ${new Date().toISOString().replace('T', ' ').slice(0, 16)} UTC.\nError: ${String(e.message || e).slice(0, 300)}\n\nSe reintenta sola (hasta 3 veces al día). Si sigue fallando, revisa el registro del servidor en Railway.`, severity: 'critical' });
   } finally { running = false; }
   return db.prepare('SELECT * FROM backup_runs WHERE id = ?').get(id);
 }

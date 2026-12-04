@@ -2247,3 +2247,10 @@ body.cel-open { overflow: hidden; }
 /* Seguimiento · Correos a tu sistema (sysmail.js) */
 .sm-tpl { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); font-size: var(--text-sm); }
 .sm-tpl .ghost-btn { padding: var(--space-2) var(--space-3); font-size: var(--text-xs); }
+
+/* Alertas del sistema (panel del Líder Supremo) */
+.ops-list { display: grid; gap: 10px; margin: 4px 0 12px; }
+.ops-item { font-size: 14px; line-height: 1.5; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: rgba(var(--wash-rgb), 0.03); }
+.ops-detail { white-space: pre-wrap; margin-top: 6px; font-size: 13px; color: var(--ink-muted); }
+.ops-hist { margin-top: 8px; font-size: 14px; }
+.ops-hist summary { cursor: pointer; color: var(--ink-muted); padding: 4px 0; }

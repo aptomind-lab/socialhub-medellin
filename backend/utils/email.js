@@ -38,11 +38,15 @@ function fromFor(brandName) {
   return `${n} <${FROM_EMAIL}>`;
 }
 
+// Avisa a las alertas de operación si el proveedor de correo falla (nunca rompe el envío si las alertas fallan).
+function opsAlert(fn, arg) { try { require('./ops_alerts')[fn](arg); } catch (e) { /* las alertas son secundarias */ } }
+
 // ─────── Helper genérico ───────
 async function sendViaResend({ to, subject, html, text, attachments, from, replyTo }) {
   const r = getClient();
   if (!r) {
     console.warn(`[email] RESEND_API_KEY no configurada — omitiendo envío a ${to}`);
+    opsAlert('mailNotConfigured');
     return { skipped: true };
   }
   if (!html) {
@@ -53,14 +57,17 @@ async function sendViaResend({ to, subject, html, text, attachments, from, reply
   if (replyTo) payload.reply_to = replyTo;
   if (attachments && attachments.length) payload.attachments = attachments;
   console.log(`[email] enviando "${subject}" a ${to} — html=${html?.length || 0}B, attachments=${attachments?.length || 0}`);
-  const result = await r.emails.send(payload);
+  let result;
+  try { result = await r.emails.send(payload); } catch (e) { opsAlert('mailFailed', e); throw e; } // red caída o tiempo agotado
   if (result.error) {
     const msg = result.error.message || JSON.stringify(result.error);
     const err = new Error(msg);
     err.code = result.error.name;
     err.response = result.error;
+    opsAlert('mailFailed', err);
     throw err;
   }
+  opsAlert('mailOk');
   return { messageId: result.data?.id };
 }
 
