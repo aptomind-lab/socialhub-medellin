@@ -36,6 +36,7 @@
       state.summary = summary; state.league = league; state.loaded = true;
       renderAll();
       if (window.MXPlan) window.MXPlan.load();
+      loadTop();
       refreshPush();
       syncExistingSubscription();
       if (!safeGet('mx_racha_intro')) { safeSet('mx_racha_intro', '1'); showIntro(); }
@@ -164,6 +165,66 @@
         <div class="ach-state">${a.unlocked ? `Logrado el ${esc(String(a.unlocked_at).slice(0, 10))}` : 'Por lograr'}</div>
       </div>`).join('');
   }
+
+  // ───────────── Top de la semana (clientes nuevos y books) ─────────────
+  // Por defecto se ve toda Latinoamérica; con un toque se cambia al sistema de la persona.
+  const top = { scope: 'latam', systemId: null, data: null, busy: false };
+  const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const dayLabel = (ymd) => { const [, m, d] = ymd.split('-').map(Number); return `${d} ${MES[m - 1]}`; };
+  async function loadTop() {
+    if (top.busy) return; top.busy = true;
+    try {
+      const q = `?scope=${top.scope}${top.systemId ? `&system_id=${encodeURIComponent(top.systemId)}` : ''}`;
+      top.data = await MX.api(`/api/gamification/top-week${q}`);
+      top.scope = top.data.scope; top.systemId = top.data.system_id;
+      renderTop();
+    } catch (e) { const l = $('tw-clients'); if (l) l.innerHTML = `<li class="muted tw-empty">${esc(e.message)}</li>`; }
+    finally { top.busy = false; }
+  }
+  function renderTop() {
+    const d = top.data; if (!d || !$('top-week')) return;
+    const left = d.days_left <= 0 ? 'cierra hoy a medianoche' : d.days_left === 1 ? 'cierra el domingo a medianoche' : `cierra el domingo · faltan ${d.days_left} días`;
+    $('tw-sub').textContent = `${dayLabel(d.week_start)} – ${dayLabel(d.week_end)} · ${left}`;
+    // Selector: Latinoamérica / mi sistema (el Líder Supremo elige cualquier sistema).
+    const latamBtn = `<button type="button" class="seg-btn${d.scope === 'latam' ? ' on' : ''}" data-tw-scope="latam" aria-pressed="${d.scope === 'latam'}">Latinoamérica</button>`;
+    let sysCtl = '';
+    if (d.systems && d.systems.length) {
+      sysCtl = `<select class="tw-select${d.scope === 'system' ? ' on' : ''}" id="tw-system" aria-label="Ver un sistema"><option value="">Por sistema…</option>${d.systems.map((x) => `<option value="${x.id}"${d.scope === 'system' && d.system_id === x.id ? ' selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>`;
+    } else if (d.own_system_name) {
+      sysCtl = `<button type="button" class="seg-btn${d.scope === 'system' ? ' on' : ''}" data-tw-scope="system" aria-pressed="${d.scope === 'system'}">${esc(d.own_system_name)}</button>`;
+    }
+    $('tw-scope').innerHTML = latamBtn + sysCtl;
+    renderBoard('clients', d.clients, 'cliente nuevo', 'clientes nuevos', d.scope === 'latam', d.competes);
+    renderBoard('books', d.books, 'book', 'books', d.scope === 'latam', d.competes);
+  }
+  function renderBoard(key, b, one, many, showSystem, competes) {
+    const unit = (n) => (n === 1 ? one : many);
+    $(`tw-${key}`).innerHTML = b.top.length ? b.top.map((r, i) => `
+      <li class="tw-row tw-row--${i + 1}${r.me ? ' is-me' : ''}">
+        <span class="tw-medal" aria-label="Puesto ${i + 1}">${i + 1}</span>
+        <span class="tw-who"><span class="tw-name">${esc(r.name)}${r.me ? ' <span class="tw-you">Tú</span>' : ''}</span>
+          <span class="tw-meta">${showSystem && r.system_name ? `${esc(r.system_name)}` : ''}${showSystem && r.system_name && r.streak ? ' · ' : ''}${r.streak ? `<span class="tw-streak" title="Racha activa">🔥 ${r.streak} ${r.streak === 1 ? 'día' : 'días'}</span>` : ''}</span></span>
+        <span class="tw-n" aria-label="${r.n} ${unit(r.n)}">${r.n}</span>
+      </li>`).join('') : `<li class="tw-empty">Nadie ha sumado ${many} esta semana. ¡El primero se queda con el puesto 1!</li>`;
+    const meEl = $(`tw-${key}-me`); meEl.hidden = !competes; // el Líder Supremo mira, no compite
+    if (!competes) return;
+    const m = b.me;
+    let msg;
+    if (m.in_top) msg = `<strong>¡Estás en el top 3!</strong> Defiende tu puesto hasta el domingo.`;
+    else if (!m.n) msg = `Aún no sumas ${many} esta semana. ${m.need === 1 ? `Con <strong>1 ${one}</strong> entras` : `Con <strong>${m.need} ${unit(m.need)}</strong> entras`} al top 3.`;
+    else msg = `Vas en el puesto <strong>${m.rank}</strong> con ${m.n} ${unit(m.n)}. Te ${m.need === 1 ? 'falta' : 'faltan'} <strong>${m.need} ${unit(m.need)}</strong> para el top 3.`;
+    meEl.innerHTML = msg;
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tw-scope]'); if (!b) return;
+    if (b.dataset.twScope === top.scope) return;
+    top.scope = b.dataset.twScope; top.systemId = null; loadTop();
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target.id !== 'tw-system') return;
+    if (!e.target.value) { top.scope = 'latam'; top.systemId = null; } else { top.scope = 'system'; top.systemId = e.target.value; }
+    loadTop();
+  });
 
   // ───────────── Top LATAM (se carga al abrir la pestaña) ─────────────
   async function loadLatam() {

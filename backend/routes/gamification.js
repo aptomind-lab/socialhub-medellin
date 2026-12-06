@@ -18,6 +18,12 @@ router.get('/league', requireAuth, (req, res) => {
   res.json(league.getLeague(req.user.id));
 });
 
+// Top de la semana (clientes nuevos y books): de toda Latinoamérica o del sistema de la persona.
+router.get('/top-week', requireAuth, (req, res) => {
+  const scope = req.query.scope === 'system' ? 'system' : 'latam';
+  res.json(require('../utils/top_week').topWeek(req.user, scope, req.query.system_id));
+});
+
 // Meta diaria de XP: 20 (casual), 40 (regular) u 80 (intenso).
 router.put('/goal', requireAuth, (req, res) => {
   const goal = parseInt(req.body && req.body.goal_xp, 10);

@@ -318,6 +318,18 @@
           <div id="plan-day-body"><p class="muted">Cargando tu cronograma…</p></div>
         </article>
 
+        <!-- Top de la semana: clientes nuevos y books (Latinoamérica o mi sistema) -->
+        <article class="panel tw" id="top-week" aria-labelledby="tw-title">
+          <header class="panel-head">
+            <div><h3 id="tw-title">Top de la semana</h3><span class="muted r-sub" id="tw-sub"></span></div>
+            <div class="tw-scope" id="tw-scope" role="group" aria-label="Qué ranking ver"></div>
+          </header>
+          <div class="tw-grid">
+            <section class="tw-col" aria-labelledby="tw-clients-h"><h4 id="tw-clients-h" class="tw-h">Más clientes nuevos</h4><ol class="tw-list" id="tw-clients"></ol><p class="tw-me" id="tw-clients-me"></p></section>
+            <section class="tw-col" aria-labelledby="tw-books-h"><h4 id="tw-books-h" class="tw-h">Más books</h4><ol class="tw-list" id="tw-books"></ol><p class="tw-me" id="tw-books-me"></p></section>
+          </div>
+        </article>
+
         <div class="tab-bar" role="tablist" aria-label="Secciones de Mi racha">
           <button type="button" class="tab-btn active" data-rtab="cronograma" role="tab" aria-selected="true">Mi cronograma</button>
           <button type="button" class="tab-btn" data-rtab="liga" role="tab" aria-selected="false">Liga</button>
