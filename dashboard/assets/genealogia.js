@@ -2,7 +2,7 @@
 // acercar con pellizco o con los botones, y agregar, editar, mover y quitar personas.
 //   · Si la persona ya está en la plataforma, recibe una solicitud: solo cuando acepta se ven sus datos.
 //   · Los árboles de las personas que aceptan se acomodan solos debajo de ellas.
-//   · Los seguimientos (pasaron el Power Talk, aún no firman) se colocan SOLO debajo de quien los invitó.
+//   · Los seguimientos (pasaron el B.I.T y el Power Talk, aún no firman) se colocan SOLO debajo de quien los invitó.
 // Usa el puente window.MX que expone app.js.
 (function () {
   const MX = window.MX;
@@ -266,15 +266,31 @@
     if (!groups.some(([g]) => g === state.followTab) || (!cnt(state.followTab) && groups.some(([g]) => cnt(g)))) state.followTab = (groups.find(([g]) => cnt(g)) || groups[0])[0];
     const rows = list.filter((f) => f.team === state.followTab);
     return `<article class="panel gn-follow" id="gn-follow">
-      <header class="panel-head"><h3>Seguimientos del periodo</h3><span class="muted r-sub">Pasaron el Power Talk y aún no firman. Colócalos debajo de quien los invitó.</span></header>
+      <header class="panel-head"><h3>Seguimientos del periodo</h3><span class="muted r-sub">Pasaron el B.I.T y el Power Talk y aún no firman. Colócalos debajo de quien los invitó, bajo alguien que ya es profesional.</span></header>
       ${list.length ? `
       <div class="tab-bar" role="tablist">${groups.map(([g, l]) => `<button type="button" class="tab-btn${state.followTab === g ? ' active' : ''}" data-gn-ftab="${g}" role="tab">${l} · ${cnt(g)}</button>`).join('')}</div>
       <div class="gn-follow-list">${rows.length ? rows.map((f) => `<div class="gn-fol">
         <div class="gn-fol-main"><strong>${esc(f.full_name)}</strong><span class="muted">${esc(f.stage_label)} · ${esc(f.date)}</span></div>
         <div class="gn-fol-by muted">Invitó: ${esc(f.inviter_id === d.owner.id ? 'tú' : f.inviter_name)}</div>
         ${f.placed ? `<span class="tag green tag--xs">Colocado</span>${d.can_edit ? `<button type="button" class="gn-mini" data-gn="unplace" data-guest="${f.guest_id}">Quitar</button><button type="button" class="gn-mini" data-gn="place" data-guest="${f.guest_id}">Mover</button>` : ''}` : (d.can_edit ? `<button type="button" class="primary gn-fol-btn" data-gn="place" data-guest="${f.guest_id}">Colocar en el árbol</button>` : '<span class="tag gray tag--xs">Sin colocar</span>')}
-      </div>`).join('') : '<p class="r-hint">No hay seguimientos en este grupo.</p>'}</div>` : '<p class="r-hint">No hay seguimientos en este periodo. Aparecen cuando alguien de tu equipo tiene invitados que pasaron el Power Talk y aún no firman.</p>'}
+        ${d.can_edit ? `<button type="button" class="gn-mini gn-mini--danger" data-gn="dismiss" data-guest="${f.guest_id}" aria-label="${esc(f.full_name)} no sigue: sacarlo de la lista">No sigue</button>` : ''}
+      </div>`).join('') : '<p class="r-hint">No hay seguimientos en este grupo.</p>'}</div>` : '<p class="r-hint">No hay seguimientos en este periodo. Aparecen cuando alguien de tu equipo tiene invitados que pasaron el B.I.T y el Power Talk y aún no firman.</p>'}
+      ${dismissedBlock(d)}
     </article>`;
+  }
+
+  // Los que se marcaron "No sigue": plegados al final, con opción de restaurarlos a la lista.
+  function dismissedBlock(d) {
+    const list = d.dismissed || [];
+    if (!list.length) return '';
+    return `<details class="gn-dismissed">
+      <summary class="muted">No siguen · ${list.length}</summary>
+      <div class="gn-follow-list">${list.map((x) => `<div class="gn-fol gn-fol--off">
+        <div class="gn-fol-main"><strong>${esc(x.full_name)}</strong><span class="muted">${esc(x.stage_label)} · marcado el ${esc(x.date)}</span></div>
+        <div class="gn-fol-by muted">Invitó: ${esc(x.inviter_name || '—')}</div>
+        ${d.can_edit ? `<button type="button" class="gn-mini" data-gn="restore" data-guest="${x.guest_id}">Restaurar</button>` : ''}
+      </div>`).join('')}</div>
+    </details>`;
   }
 
   // ───────────── Gráfica ─────────────
@@ -458,7 +474,7 @@
     const head = `<div class="gn-sh-head"><div><h4>${esc(n.full_name)}</h4><span class="muted">${n.ghost ? 'Seguimiento' : `${esc(n.bhip_id || 'sin ID')} · ${esc(d.kind_labels[n.kind] || n.kind)}`}</span></div><button type="button" class="gn-x" data-gn="close" aria-label="Cerrar">×</button></div>`;
     if (n.ghost) {
       return `${head}<p class="r-hint">${esc(n.stage_label)}${n.signed ? ' · ya firmó' : ''}. Lo invitó ${esc(n.inviter_name)}.</p>
-        ${d.can_edit ? `<div class="gn-sh-actions"><button type="button" class="gn-mini" data-gn="place" data-guest="${n.guest_id}">Mover</button><button type="button" class="gn-mini gn-mini--danger" data-gn="unplace" data-guest="${n.guest_id}">Quitar del árbol</button></div>` : ''}`;
+        ${d.can_edit ? `<div class="gn-sh-actions"><button type="button" class="gn-mini" data-gn="place" data-guest="${n.guest_id}">Mover</button><button type="button" class="gn-mini gn-mini--danger" data-gn="unplace" data-guest="${n.guest_id}">Quitar del árbol</button><button type="button" class="gn-mini gn-mini--danger" data-gn="dismiss" data-guest="${n.guest_id}">No sigue</button></div>` : ''}`;
     }
     const a = n.activity;
     const free = (s) => !d.nodes.some((x) => x.parent_key === n.key && x.side === s);
@@ -711,6 +727,16 @@
     if (a === 'move') { state.mode = { type: 'move', id: parseInt(t.dataset.id, 10) }; drawGraph(); }
     if (a === 'place') { if (state.full) { state.full = false; const st0 = $('gn-stage'); if (st0) st0.classList.remove('is-full'); } startPlace(parseInt(t.dataset.guest, 10)); }
     if (a === 'unplace') await unplace(parseInt(t.dataset.guest, 10));
+    if (a === 'dismiss') {
+      const guest = parseInt(t.dataset.guest, 10);
+      const f = d.followups.find((x) => x.guest_id === guest) || d.nodes.find((x) => x.ghost && x.guest_id === guest);
+      const placed = d.nodes.some((x) => x.ghost && x.guest_id === guest);
+      if (!f || !confirm(`¿${f.full_name} no sigue? Sale de tu lista de seguimientos${placed ? ' y de tu árbol' : ''}. Puedes restaurarlo después en «No siguen».`)) return;
+      try { await MX.api(`/api/genealogy/followups/${guest}/dismiss`, { method: 'POST' }); state.selected = null; await load(); } catch (err) { alert(err.message); }
+    }
+    if (a === 'restore') {
+      try { await MX.api(`/api/genealogy/followups/${t.dataset.guest}/dismiss`, { method: 'DELETE' }); await load(); } catch (err) { alert(err.message); }
+    }
     if (a === 'reinvite') { try { await MX.api(`/api/genealogy/nodes/${t.dataset.id}/reinvite`, { method: 'POST' }); t.textContent = 'Solicitud enviada'; t.disabled = true; } catch (err) { alert(err.message); } }
     if (a === 'del') {
       const id = parseInt(t.dataset.id, 10); const n = d.nodes.find((x) => x.id === id && !x.ghost); const below = countBelow(d, `n${id}`);

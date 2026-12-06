@@ -1804,6 +1804,10 @@ body.cel-open { overflow: hidden; }
 .gn-fol-main { display: flex; flex-direction: column; min-width: 160px; flex: 1; font-size: var(--text-sm); }
 .gn-fol-main .muted, .gn-fol-by { font-size: var(--text-xs); }
 .gn-fol-btn { min-height: 36px; }
+.gn-dismissed { margin-top: var(--space-4); }
+.gn-dismissed > summary { cursor: pointer; font-size: var(--text-sm); padding: var(--space-2) 0; }
+.gn-dismissed .gn-follow-list { margin-top: var(--space-2); }
+.gn-fol--off { opacity: 0.72; }
 
 /* Verificación del ID, notificaciones */
 .gn-where { margin: 0 0 var(--space-4); }

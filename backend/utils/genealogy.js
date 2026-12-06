@@ -5,7 +5,7 @@
 //     solo cuando acepta, quien la agregó ve sus datos (books, shows, boletos…). Sin aceptar no se ve nada.
 //   · Los árboles se componen solos: si agregas a Ronald y él ya armó su propio árbol, ese árbol aparece debajo de
 //     él. Lo que cuelga de Ronald lo edita Ronald; tú solo lo ves.
-//   · Seguimientos: personas que ya pasaron el Power Talk y aún no firman. Se pueden colocar en el árbol SOLO debajo
+//   · Seguimientos: personas que ya pasaron el B.I.T y el Power Talk y aún no firman. Se pueden colocar en el árbol SOLO debajo
 //     de quien las invitó (colocarlas en el equipo de otra persona sería cross line).
 //   · Con la conversión real del sistema se estima cuántos pros darían los books y cuántos faltan para la meta.
 const db = require('../db');
@@ -54,6 +54,12 @@ function ensureSchema() {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (owner_id, guest_id));
     CREATE UNIQUE INDEX IF NOT EXISTS ux_geneal_plan_slot ON geneal_plans(owner_id, IFNULL(parent_node_id, 0), side);
+    -- Seguimientos que el dueño del árbol marcó como "No sigue": salen de su lista y de su árbol (se pueden restaurar).
+    CREATE TABLE IF NOT EXISTS geneal_dismissed (
+      owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      guest_id INTEGER NOT NULL REFERENCES guests(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (owner_id, guest_id));
   `);
   db.exec(`
     CREATE TABLE IF NOT EXISTS geneal_profile (
@@ -396,15 +402,23 @@ function conversion(systemId, now = new Date()) {
   return { rate: books > 0 && firmados > 0 ? firmados / books : null, books, firmados, scope, window: 'últimos 90 días' };
 }
 
-// ─────── Seguimientos (pasaron el Power Talk, aún no firman) ───────
+// ─────── Seguimientos (pasaron el B.I.T y el Power Talk, aún no firman) ───────
+// Cuenta quien HOY está en Power Talk o Plan de trabajo: si llegó al Power Talk ya pasó el B.I.T, aunque a ese
+// no lo hayan escaneado (o lo hayan subido a mano). Quien firma deja de ser seguimiento; si un líder lo regresó
+// a una etapa anterior, tampoco cuenta. Fecha (para el periodo): cuando llegó al Power Talk o Plan de trabajo.
+const FOLLOW_STAGES = ['POWER_TALK', 'PLAN_TRABAJO'];
 const FOLLOW_STAGES_LABEL = { POWER_TALK: 'Pasó Power Talk', PLAN_TRABAJO: 'Plan de trabajo' };
 function followupsOf(members, range, tz) {
   const ids = intIds(members); if (!ids.length) return [];
+  const inStages = FOLLOW_STAGES.map((x) => `'${x}'`).join(',');
   return db.prepare(`
-    SELECT g.id AS guest_id, g.full_name, g.current_stage AS stage, g.distributor_id AS inviter_id, MAX(h.scanned_at) AS pt_at
-    FROM guests g JOIN stage_history h ON h.guest_id = g.id AND h.to_stage = 'POWER_TALK'
-    WHERE g.distributor_id IN (${ids.join(',')}) AND g.current_stage != 'FIRMADO' AND date(h.scanned_at, ?) BETWEEN ? AND ?
-    GROUP BY g.id ORDER BY pt_at DESC`).all(`${tz} hours`, range.from, range.to);
+    SELECT g.id AS guest_id, g.full_name, g.current_stage AS stage, g.distributor_id AS inviter_id,
+           COALESCE(MIN(h.scanned_at), g.updated_at, g.created_at) AS pt_at
+    FROM guests g LEFT JOIN stage_history h ON h.guest_id = g.id AND h.to_stage IN (${inStages})
+    WHERE g.distributor_id IN (${ids.join(',')}) AND g.current_stage IN (${inStages})
+    GROUP BY g.id
+    HAVING date(pt_at, ?) BETWEEN ? AND ?
+    ORDER BY pt_at DESC`).all(`${tz} hours`, range.from, range.to);
 }
 
 // ─────── Resumen completo ───────
@@ -418,11 +432,16 @@ function overview(ownerId, period = 'month', now = new Date()) {
   const nodes = comp.nodes;
   const byKey = Object.fromEntries(nodes.map((n) => [n.key, n]));
 
-  // Seguimientos: invitados de las personas visibles (yo y quienes aceptaron) que pasaron Power Talk sin firmar.
+  // Seguimientos: invitados de las personas visibles (yo y quienes aceptaron) que están en Power Talk o Plan de trabajo sin firmar.
   const memberKeys = { [ownerId]: 'root' };
   nodes.filter((n) => n.accepted).forEach((n) => { memberKeys[n.user_id] = n.key; });
-  const follow = followupsOf(Object.keys(memberKeys).map(Number), range, tz);
-  const plans = db.prepare('SELECT * FROM geneal_plans WHERE owner_id = ?').all(ownerId);
+  // "No sigue": salen de la lista y del árbol de este dueño (solo para él).
+  const dismissedRows = db.prepare(`
+    SELECT d.guest_id, d.created_at, g.full_name, g.current_stage, g.distributor_id
+    FROM geneal_dismissed d JOIN guests g ON g.id = d.guest_id WHERE d.owner_id = ? ORDER BY d.created_at DESC`).all(ownerId);
+  const dismissedSet = new Set(dismissedRows.map((x) => x.guest_id));
+  const follow = followupsOf(Object.keys(memberKeys).map(Number), range, tz).filter((f) => !dismissedSet.has(f.guest_id));
+  const plans = db.prepare('SELECT * FROM geneal_plans WHERE owner_id = ?').all(ownerId).filter((p) => !dismissedSet.has(p.guest_id));
   const planByGuest = Object.fromEntries(plans.map((p) => [p.guest_id, p]));
   const inviterName = (id) => (db.prepare('SELECT full_name FROM users WHERE id = ?').get(id) || {}).full_name || '';
 
@@ -499,6 +518,11 @@ function overview(ownerId, period = 'month', now = new Date()) {
     period, period_label: range.label, range, currency: { code: cur.currency, locale: cur.locale },
     nodes: nodeOut, truncated: comp.truncated, left, right, total, self: act[ownerId],
     followups: followList, requests: incoming,
+    dismissed: dismissedRows.map((x) => ({
+      guest_id: x.guest_id, full_name: x.full_name, inviter_name: inviterName(x.distributor_id),
+      stage_label: FOLLOW_STAGES_LABEL[x.current_stage] || STAGE_LABELS[x.current_stage] || x.current_stage,
+      date: localDate(new Date(`${String(x.created_at).replace(' ', 'T')}Z`), tz),
+    })),
     shorter: left.people === right.people ? null : (left.people < right.people ? 'L' : 'R'),
     conversion: conv, kind_labels: KIND_LABEL, max_nodes: MAX_NODES,
   };
@@ -523,6 +547,22 @@ function placeFollowup(ownerId, guestId, parentNodeId, sideRaw, now = new Date()
 }
 function unplaceFollowup(ownerId, guestId) {
   db.prepare('DELETE FROM geneal_plans WHERE owner_id = ? AND guest_id = ?').run(ownerId, guestId);
+  return { ok: true };
+}
+// "No sigue": lo saca de la lista de seguimientos y, si estaba colocado, del árbol. Solo afecta el árbol de este dueño.
+function dismissFollowup(ownerId, guestId, now = new Date()) {
+  const ov = overview(ownerId, 'all', now);
+  const inList = ov.followups.some((x) => x.guest_id === guestId) || ov.nodes.some((n) => n.ghost && n.guest_id === guestId);
+  if (!inList) return { error: 'Ese seguimiento no está en tu lista.', status: 404 };
+  db.transaction(() => {
+    db.prepare('INSERT OR IGNORE INTO geneal_dismissed (owner_id, guest_id) VALUES (?, ?)').run(ownerId, guestId);
+    db.prepare('DELETE FROM geneal_plans WHERE owner_id = ? AND guest_id = ?').run(ownerId, guestId);
+  })();
+  return { ok: true };
+}
+function restoreFollowup(ownerId, guestId) {
+  const r = db.prepare('DELETE FROM geneal_dismissed WHERE owner_id = ? AND guest_id = ?').run(ownerId, guestId);
+  if (!r.changes) return { error: 'Esa persona no está en "No siguen".', status: 404 };
   return { ok: true };
 }
 
@@ -611,5 +651,5 @@ module.exports = {
   KINDS, KIND_LABEL, PERIODS, MAX_NODES, MIN_BOOKS_FOR_RATE,
   cleanBhip, lookup, nodesOf, compose, addNode, updateNode, moveNode, removeNode,
   requestsOf, respond, reinvite, goalsOf, setGoals, periodRange, activityByUser, conversion,
-  overview, placeFollowup, unplaceFollowup, peopleWithTrees,
+  overview, placeFollowup, unplaceFollowup, dismissFollowup, restoreFollowup, peopleWithTrees,
 };

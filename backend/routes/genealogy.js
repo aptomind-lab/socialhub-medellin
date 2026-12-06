@@ -98,5 +98,16 @@ router.post('/followups/:guestId/place', writeLimiter, (req, res) => {
 router.delete('/followups/:guestId/place', writeLimiter, (req, res) => {
   res.json(G.unplaceFollowup(req.user.id, parseInt(req.params.guestId, 10)));
 });
+// "No sigue": sacar un seguimiento de mi lista (y de mi árbol) · restaurarlo.
+router.post('/followups/:guestId/dismiss', writeLimiter, (req, res) => {
+  const r = G.dismissFollowup(req.user.id, idParam({ params: { id: req.params.guestId } }));
+  if (r.error) return fail(res, r);
+  res.json(r);
+});
+router.delete('/followups/:guestId/dismiss', writeLimiter, (req, res) => {
+  const r = G.restoreFollowup(req.user.id, idParam({ params: { id: req.params.guestId } }));
+  if (r.error) return fail(res, r);
+  res.json(r);
+});
 
 module.exports = router;
