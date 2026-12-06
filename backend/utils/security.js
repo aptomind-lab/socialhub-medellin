@@ -67,7 +67,8 @@ const loginAccountLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 12, skipS
 const tokenLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false, message: tooMany('Demasiados intentos. Espera unos minutos.') });
 const forgotIpLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false, message: tooMany('Demasiadas solicitudes. Inténtalo más tarde.') });
 const forgotAccountLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 3, keyGenerator: (req) => `acct:${codeKey(req)}`, validate: false, standardHeaders: true, legacyHeaders: false, message: tooMany('Ya enviamos varias solicitudes para este ID. Revisa tu correo o inténtalo más tarde.') });
-const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 600, standardHeaders: true, legacyHeaders: false, message: tooMany('Demasiadas peticiones, espera un momento.') });
+// Las fotos del muro tienen su propio límite (una página del muro pide muchas y en la oficina todos comparten IP).
+const apiLimiter = rateLimit({ windowMs: 60 * 1000, max: 600, standardHeaders: true, legacyHeaders: false, skip: (req) => req.path.startsWith('/wall/media/') || req.path.startsWith('/wall/avatar/'), message: tooMany('Demasiadas peticiones, espera un momento.') });
 const publicLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, message: tooMany('Demasiadas peticiones, espera un momento.') });
 
 // ─────── Contraseñas ───────

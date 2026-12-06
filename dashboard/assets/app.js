@@ -220,6 +220,7 @@
     if (v === 'racha')      { if (window.MXRacha) window.MXRacha.load(); }
     if (v === 'sysadmin')   { if (window.MXAdmin) window.MXAdmin.load(); }
     if (v === 'genealogia') { if (window.MXGen) window.MXGen.load(); }
+    if (v === 'muro')       { if (window.MXMuro) window.MXMuro.load(); }
     if (v === 'distribucion') { if (window.MXDist) window.MXDist.load(); }
     if (v === 'promociones') loadPromotions();
   }
@@ -610,6 +611,8 @@
         <span class="profile-value">${escHtml(v)}</span>
       </div>
     `).join('');
+    // Foto de perfil (la misma del muro, con la insignia del rango).
+    if (window.MXMuro) window.MXMuro.renderProfilePhoto($('profile-photo'));
 
     // Mi link de registro — el dropdown de B.O.M es opcional y aditivo: sin
     // seleccionar nada, el link queda exactamente igual que siempre (?ref=...).
@@ -4070,6 +4073,9 @@ async function loadEvents() {
       await loadModules();
       showScreen('app');
       if (window.MXRacha) window.MXRacha.load();
+      // Enlace directo a una publicación del muro (push o campana): #muro/123
+      if (/^#muro(\/|$)/.test(location.hash)) { const el = document.querySelector('.nav-item[data-view="muro"]'); if (el) el.click(); }
+      if (window.MXMuro) window.MXMuro.refreshBadge();
       refreshAlertBadge();
       refreshStreakBadge();
       if (window.MXTour) window.MXTour.maybeStart();

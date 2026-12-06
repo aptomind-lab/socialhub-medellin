@@ -280,8 +280,9 @@ function getAchievements(userId) {
 function unlock(userId, key) {
   try {
     db.prepare('INSERT INTO achievements (user_id, achievement_key) VALUES (?, ?)').run(userId, key);
-    return true;
   } catch (e) { return false; } // ya desbloqueado
+  try { require('./wall').onAchievement(userId, key); } catch (e) { console.error('[muro] logro', e.message); } // logros destacados al muro
+  return true;
 }
 
 function summary(userId, now = new Date()) {

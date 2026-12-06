@@ -621,6 +621,7 @@
         const nid = it.data && it.data.node_id; const s = it.type === 'genealogy_request' ? st[nid] : null;
         return `<div class="gn-notif${it.read ? '' : ' is-new'}"><div class="gn-notif-t"><strong>${esc(it.title)}</strong><span class="muted">${esc(ago(it.created_at))}</span></div>
           <p>${esc(it.body)}</p>
+          ${/^wall_/.test(it.type) && it.data && it.data.post_id ? `<div class="gn-req-actions"><button type="button" class="ghost-btn" data-wall-post="${parseInt(it.data.post_id, 10)}">Ver en el muro</button></div>` : ''}
           ${s === 'pending' ? `<div class="gn-req-actions"><button type="button" class="primary" data-gn-resp="accept" data-node="${nid}" data-bell="1">Aceptar</button><button type="button" class="ghost-btn" data-gn-resp="reject" data-node="${nid}" data-bell="1">Rechazar</button></div>`
     : s === 'accepted' ? '<span class="tag green tag--xs">Aceptaste</span>' : s === 'rejected' ? '<span class="tag red tag--xs">Rechazaste</span>' : ''}</div>`;
       }).join('')}</div>` : '<p class="r-hint">No tienes notificaciones.</p>');

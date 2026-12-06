@@ -513,6 +513,7 @@ router.post('/:id/sign', requireAuth, requireFieldRole, (req, res) => {
   const { newUserId, code } = tx();
   try { colors.refreshColor(guest.id); } catch (e) { /* no critical */ }
   try { gam.onFirmado(guest.contactor_id, guest.id); } catch (e) { console.error('[sign/gamification]', e.message); }
+  try { require('../utils/wall').onNewProfessional(newUserId, guest.contactor_id || guest.distributor_id); } catch (e) { console.error('[sign/muro]', e.message); }
 
   const newUser = db.prepare(`
     SELECT u.*, pl.full_name AS productive_leader_name, sp.full_name AS firmado_por_name,

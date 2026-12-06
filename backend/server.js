@@ -97,6 +97,7 @@ app.use('/api/tour', require('./routes/tour'));
 app.use('/api/announcements', require('./routes/announcements'));
 app.use('/api/backups', require('./routes/backups'));
 app.use('/api/ops', require('./routes/ops'));
+app.use('/api/wall', require('./routes/wall'));
 require('./utils/usage').backfillOnce();
 
 app.get('/g/:token', security.publicLimiter, (req, res) => {
@@ -192,6 +193,10 @@ catch (e) { console.error('[alertas] no pudo iniciar:', e.message); }
 // Juego: recordatorios de racha, avisos de liga y cierre semanal de ligas.
 try { require('./utils/gam_push').startScheduler(); }
 catch (e) { console.error('[avisos] no pudo iniciar el programador:', e.message); }
+
+// Muro: limpia cada hora las fotos que se subieron y nunca se publicaron.
+try { require('./utils/wall').startScheduler(); }
+catch (e) { console.error('[muro] no pudo iniciar la limpieza:', e.message); }
 
 // Errores: nunca se devuelve la traza ni detalles internos al cliente.
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars

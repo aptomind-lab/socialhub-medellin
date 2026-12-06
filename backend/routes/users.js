@@ -444,7 +444,15 @@ router.patch('/:id', requireAuth, (req, res) => {
   if (password) security.bumpTokenVersion(target.id); // las sesiones abiertas con la contraseña anterior se cierran
   // El rol principal siempre queda reflejado también en user_roles (roles
   // múltiples) — no reemplaza ni borra los roles adicionales que ya tenía.
-  if (role !== undefined) syncPrimaryRole(req.params.id, role, req.user.id);
+  if (role !== undefined) {
+    let prevRank = null; try { prevRank = require('../utils/wall').rankOf(target); } catch (e) { /* */ } // rango antes del cambio
+    syncPrimaryRole(req.params.id, role, req.user.id);
+    if (prevRank != null) { try { require('../utils/wall').onRoleGranted(target.id, role, prevRank); } catch (e) { console.error('[muro] rango', e.message); } }
+  }
+  // Ascenso de rango BHIP → publicación automática en el muro (solo si sube; cada rango una vez).
+  if (bhip_rank !== undefined && bhip_rank !== target.bhip_rank) {
+    try { require('../utils/wall').onBhipRank(target.id, bhip_rank, target.bhip_rank); } catch (e) { console.error('[muro] rango BHIP', e.message); }
+  }
   // Activo = pagó su membresía; un cambio de activación o de rol/sistema se refleja en Administración del sistema.
   if (active !== undefined || role !== undefined || system_id !== undefined) {
     try { sysadmin.onActiveChanged(parseInt(req.params.id, 10), { manual: active !== undefined }); } catch (e) { console.error('[sysadmin]', e.message); }
@@ -495,8 +503,10 @@ router.post('/:id/roles', requireAuth, (req, res) => {
     db.prepare('UPDATE users SET module_id = ? WHERE id = ?').run(modId, target.id);
   }
 
+  let prevRank = null; try { prevRank = require('../utils/wall').rankOf(target); } catch (e) { /* */ } // rango antes del cambio
   db.prepare(`INSERT OR IGNORE INTO user_roles (user_id, role, created_by) VALUES (?, ?, ?)`)
     .run(target.id, role, req.user.id);
+  if (prevRank != null) { try { require('../utils/wall').onRoleGranted(target.id, role, prevRank); } catch (e) { console.error('[muro] rango', e.message); } }
 
   res.json({ user: decorate(db.prepare(`
     SELECT u.*, (SELECT GROUP_CONCAT(role) FROM user_roles ur WHERE ur.user_id = u.id) AS roles_concat

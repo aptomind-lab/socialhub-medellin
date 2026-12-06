@@ -170,6 +170,7 @@
       </div>
       <nav class="nav">
         <a class="nav-item active" data-view="racha"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c2 -2.96 0 -7 -1 -8c0 3.038 -1.773 4.741 -3 6c-1.226 1.26 -2 3.24 -2 5a6 6 0 1 0 12 0c0 -1.532 -1.056 -3.94 -2 -5c-1.786 3 -2.791 3 -4 2z" /></svg><span class="nav-label">Mi racha</span></a>
+        <a class="nav-item" data-view="muro"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 6h3a1 1 0 0 1 1 1v11a2 2 0 0 1 -4 0v-13a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1v12a3 3 0 0 0 3 3h11" /><path d="M8 8l4 0" /><path d="M8 12l4 0" /><path d="M8 16l4 0" /></svg><span class="nav-label">Muro</span><span class="nav-badge" id="mu-badge" hidden>0</span></a>
         <a class="nav-item" data-view="promociones"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21l8 0" /><path d="M12 17l0 4" /><path d="M7 4l10 0" /><path d="M17 4v8a5 5 0 0 1 -10 0v-8" /><path d="M5 9m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M19 9m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /></svg><span class="nav-label">Promociones</span></a>
         <a class="nav-item" data-view="overview"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M5 16h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /><path d="M15 12h4a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1" /><path d="M15 4h4a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1" /></svg><span class="nav-label">Resumen</span><span class="nav-badge" id="alerts-badge" hidden>0</span></a>
         <a class="nav-item" data-view="comparison"><svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20l10 0" /><path d="M6 6l6 -1l6 1" /><path d="M12 3l0 17" /><path d="M9 12l-3 -6l-3 6a3 3 0 0 0 6 0" /><path d="M21 12l-3 -6l-3 6a3 3 0 0 0 6 0" /></svg><span class="nav-label">Comparación</span></a>
@@ -794,6 +795,12 @@
         <div id="ds-root"></div>
       </section>
 
+      <!-- MURO: comunidad interna (muro del sistema + Latinoamérica) -->
+      <section class="view" data-view="muro">
+        <h2 class="view-title">Muro</h2>
+        <div id="mu-root"></div>
+      </section>
+
       <section class="view" data-view="genealogia">
         <h2 class="view-title">Genealogía</h2>
         <div id="gn-root"></div>
@@ -907,6 +914,7 @@
         <div class="grid-2">
           <article class="panel">
             <header class="panel-head"><h3>Datos de la cuenta</h3></header>
+            <div id="profile-photo" class="mu-pf" hidden></div>
             <div id="profile-info" class="profile-grid"></div>
           </article>
           <article class="panel">
@@ -945,6 +953,7 @@
   <script src="assets/cronograma.js"></script>
   <script src="assets/sysadmin.js"></script>
   <script src="assets/genealogia.js"></script>
+  <script src="assets/muro.js"></script>
   <script src="assets/distribucion.js"></script>
   <script src="assets/sysmail.js"></script>
   <script src="assets/tour.js"></script>
