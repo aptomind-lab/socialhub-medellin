@@ -206,6 +206,7 @@ function ensureSchema() {
   addColumn('seguimiento_toques', 'ev_pago', 'TEXT');                              // datos de pago (opcional)
   addColumn('seguimiento_toques', 'tz_offset', 'INTEGER NOT NULL DEFAULT -5');    // huso del país del creador (horas)
   addColumn('seguimiento_toques', 'skipped_count', 'INTEGER NOT NULL DEFAULT 0');  // omitidos por el tope
+  addColumn('seguimiento_toques', 'reply_mode', "TEXT NOT NULL DEFAULT 'creator'"); // a quién llegan las respuestas
   addColumn('seguimiento_envios', 'variant', 'TEXT');      // A/B/C/R/NA..., NULL = texto propio
   addColumn('seguimiento_envios', 'preset_id', 'INTEGER');
   addColumn('seguimiento_envios', 'event_date', 'TEXT');   // fecha del evento al que se les invitó
@@ -594,7 +595,7 @@ function recipientsFor(toque, actor) {
   if (!q) return [];
   const scope = scopeUsersClause(actor, 'u');
   const rows = db.prepare(`
-    SELECT g.id, g.full_name, g.email, g.qr_token, g.bit_assigned_date, g.bom_assigned_date, u.system_id AS system_id,
+    SELECT g.id, g.full_name, g.email, g.qr_token, g.bit_assigned_date, g.bom_assigned_date, u.system_id AS system_id, u.module_id AS module_id,
            (SELECT SUM(h.amount) FROM stage_history h
              WHERE h.guest_id = g.id AND h.to_stage = 'BOLETO_ABONADO' AND h.amount IS NOT NULL) AS abono
     FROM guests g
@@ -656,9 +657,41 @@ function capReached(guestId, retarget) {
 // ─────── Envío ───────
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ─────── Responder a ───────
+// El correo sale desde el dominio verificado (noreply@…), pero lleva "Responder a" con el
+// correo de un líder: si el book contesta, la respuesta le llega a esa persona.
+//   creator        → quien creó el toque.
+//   module_leader  → el líder del módulo del distribuidor que invitó a ese book;
+//                    si ese módulo no tiene líder con correo, el líder de su sistema; si tampoco, el creador.
+const REPLY_MODES = ['creator', 'module_leader'];
+const validEmail = (e) => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
+function replyResolver(toque, creator) {
+  const own = validEmail(creator.email) ? creator.email.trim() : null;
+  if (toque.reply_mode !== 'module_leader') return () => own;
+  const modQ = db.prepare(`SELECT email FROM users WHERE role = 'module_leader' AND active = 1 AND module_id = ?
+                             AND email IS NOT NULL AND email != '' ORDER BY id`);
+  const sysQ = db.prepare(`SELECT email FROM users WHERE role = 'system_leader' AND active = 1 AND system_id = ?
+                             AND email IS NOT NULL AND email != '' ORDER BY id`);
+  const first = (rows) => { const r = rows.find((x) => validEmail(x.email)); return r ? r.email.trim() : null; };
+  const byModule = new Map(); const bySystem = new Map();
+  const sysLeader = (sid) => {
+    if (!sid) return null;
+    if (!bySystem.has(sid)) bySystem.set(sid, first(sysQ.all(sid)));
+    return bySystem.get(sid);
+  };
+  return (g) => {
+    let m = null;
+    if (g.module_id) {
+      if (!byModule.has(g.module_id)) byModule.set(g.module_id, first(modQ.all(g.module_id)));
+      m = byModule.get(g.module_id);
+    }
+    return m || sysLeader(g.system_id) || own;
+  };
+}
+
 async function sendToque(toque) {
   const creator = db.prepare(
-    'SELECT id, full_name, role, system_id, module_id, active FROM users WHERE id = ?'
+    'SELECT id, full_name, email, role, system_id, module_id, active FROM users WHERE id = ?'
   ).get(toque.created_by);
   const seg = getSegment(toque.audience, toque.segment);
   // Si el creador ya no existe, perdió el rol de líder o el grupo ya no es válido, el toque se cancela.
@@ -673,6 +706,7 @@ async function sendToque(toque) {
   if (creatorInactive) console.warn(`[seguimiento] toque ${toque.id}: creador desactivado, se omite el envío`);
 
   const tz = toque.tz_offset ?? TZ_OFFSET_HOURS; // huso del país del creador
+  const replyToFor = replyResolver(toque, creator);
   const brandCache = new Map(); // marca (nombre, moneda) por sistema del invitador
   const brandOf = (sid) => { const k = sid || 0; if (!brandCache.has(k)) brandCache.set(k, B.brandOfSystem(sid)); return brandCache.get(k); };
 
@@ -769,6 +803,7 @@ async function sendToque(toque) {
       const r = await sendViaResend({
         to: g.email,
         from: brand.from,
+        replyTo: replyToFor(g) || undefined, // las respuestas del book le llegan al líder
         subject: renderText(subjectTpl, vars),
         html: buildHtml(bodyText, { unsubUrl, brandName: brand.name }),
         text: `${bodyText}\n\n—\nSi no quieres recibir más recordatorios: ${unsubUrl}`,
@@ -847,7 +882,7 @@ function startScheduler() {
 }
 
 module.exports = {
-  LEADER_ROLES, AUDIENCES, SEGMENTS, CONTENT_MODES, EVENT_VARS, WINDOW_OPTIONS, CAPS, PAID_OR_LATER,
+  LEADER_ROLES, REPLY_MODES, validEmail, AUDIENCES, SEGMENTS, CONTENT_MODES, EVENT_VARS, WINDOW_OPTIONS, CAPS, PAID_OR_LATER,
   getSegment, usedVars, fmtHora, formatCOP, formatMoney, nextEvent, lastEvent, eventWeekdays, audienceWindow,
   colombiaLocalToUtc, utcToColombiaLocal, formatBomDate, computeNextRun, ymdAdd,
   unknownVars, renderText, varsFor, buildHtml, unsubscribeUrl, baseUrl,

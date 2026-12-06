@@ -106,6 +106,7 @@ function shape(t) {
     bom_date: t.bom_date, bom_label: t.bom_date ? S.formatBomDate(t.bom_date) : null,
     send_at_local: S.utcToColombiaLocal(t.send_at, tz), // única: hora fija · repetitivo: próximo envío
     content_mode: t.content_mode, preset_id: t.preset_id, content_label: contentLabel(t),
+    reply_mode: t.reply_mode || 'creator',
     ev_hora: t.ev_hora || '', ev_lugar: t.ev_lugar || '', ev_duracion: t.ev_duracion || '', ev_pago: t.ev_pago || '',
     subject: t.subject, body: t.body, status: t.status,
     creator_name: t.creator_name, created_by: t.created_by,
@@ -172,6 +173,8 @@ function resolveContent(input, current, seg, actor) {
 
 // Valida y normaliza el payload de crear/editar. Devuelve { error } o { value }.
 // Al editar, el grupo y el tipo (una vez / repetitivo) no cambian.
+const canRouteReplies = (u) => u.role === 'lider_supremo' || u.role === 'system_leader';
+
 function validate(input, current, actor) {
   // Hora del país del sistema del creador; un toque ya creado conserva la suya.
   const tz = current ? (current.tz_offset ?? -5) : tzOf(actor);
@@ -200,7 +203,16 @@ function validate(input, current, actor) {
     if (!S.WINDOW_OPTIONS.includes(windowDays)) return { error: 'La ventana de tiempo debe ser de 7 o 14 días' };
   }
 
+  // A quién le llegan las respuestas de los books. Elegir "el líder de módulo de cada book"
+  // solo tiene sentido para quien ve varios módulos (líder de sistema o Líder Supremo).
+  let replyMode = current?.reply_mode || 'creator';
+  if (canRouteReplies(actor) && input.reply_mode !== undefined) {
+    if (!S.REPLY_MODES.includes(input.reply_mode)) return { error: 'Elige a quién le llegan las respuestas' };
+    replyMode = input.reply_mode;
+  }
+
   const out = {
+    reply_mode: replyMode,
     name, audience, segment, recurring: recurring ? 1 : 0, window_days: windowDays,
     content_mode: content.mode, preset_id: content.presetId,
     subject: content.subject, body: content.body, ...content.ev,
@@ -306,6 +318,8 @@ router.get('/meta', ...leaders, (req, res) => {
   res.json({
     boms, segments, presets, event_defaults: eventDefaults, ticket_price: SA.ticketPriceOf(req.user.system_id), event_days: eventDays,
     window_options: S.WINDOW_OPTIONS, caps: S.CAPS,
+    // Las respuestas de los books llegan al correo del líder (el correo sale desde noreply@ con "Responder a").
+    reply: { my_email: S.validEmail(req.user.email) ? req.user.email.trim() : null, can_route: canRouteReplies(req.user) },
     // Identidad del sistema de quien crea el toque: define la hora local y el nombre en los correos.
     brand: { name: brand.name, country: brand.country, country_label: brand.label, tz: brand.tz, tz_name: brand.tzName, currency: brand.currency },
   });
@@ -361,6 +375,7 @@ router.post('/test', ...leaders, testLimiter, async (req, res) => {
       const r = await sendViaResend({
         to: req.user.email,
         from: brand.from,
+        replyTo: S.validEmail(req.user.email) ? req.user.email.trim() : undefined, // así pruebas que "Responder" te llega a ti
         subject: `[PRUEBA${it.variant ? ` · ${it.variant}` : ''}] ${S.renderText(it.subject, vars)}`,
         html: S.buildHtml(text, { unsubUrl: '#', brandName: brand.name }),
         text,
@@ -560,10 +575,10 @@ router.post('/', ...leaders, (req, res) => {
   const info = db.prepare(`
     INSERT INTO seguimiento_toques
       (name, audience, segment, window_days, recurring, bom_date, send_at, weekdays, send_time, days_before, subject, body,
-       content_mode, preset_id, ev_hora, ev_lugar, ev_duracion, ev_pago, tz_offset, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       content_mode, preset_id, ev_hora, ev_lugar, ev_duracion, ev_pago, tz_offset, reply_mode, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(v.name, v.audience, v.segment, v.window_days, v.recurring, v.bom_date, v.send_at, v.weekdays, v.send_time, v.days_before,
-    v.subject, v.body, v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, v.ev_pago, v.tz_offset, req.user.id);
+    v.subject, v.body, v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, v.ev_pago, v.tz_offset, v.reply_mode, req.user.id);
   res.status(201).json({ toque: shape(visibleToque(info.lastInsertRowid, req.user)) });
 });
 
@@ -592,10 +607,10 @@ router.patch('/:id', ...leaders, (req, res) => {
   const r = db.prepare(`
     UPDATE seguimiento_toques
        SET name=?, window_days=?, bom_date=?, send_at=?, weekdays=?, send_time=?, days_before=?, subject=?, body=?,
-           content_mode=?, preset_id=?, ev_hora=?, ev_lugar=?, ev_duracion=?, ev_pago=?
+           content_mode=?, preset_id=?, ev_hora=?, ev_lugar=?, ev_duracion=?, ev_pago=?, reply_mode=?
      WHERE id=? AND status='scheduled'
   `).run(v.name, v.window_days, v.bom_date, v.send_at, v.weekdays, v.send_time, v.days_before, v.subject, v.body,
-    v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, v.ev_pago, t.id);
+    v.content_mode, v.preset_id, v.ev_hora, v.ev_lugar, v.ev_duracion, v.ev_pago, v.reply_mode, t.id);
   if (!r.changes) return res.status(409).json({ error: 'El toque ya empezó a enviarse' });
   res.json({ toque: shape(visibleToque(t.id, req.user)) });
 });

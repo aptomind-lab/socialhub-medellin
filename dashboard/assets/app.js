@@ -3157,6 +3157,21 @@
     const caps = meta.caps || { reminder: { hours: 48, max: 3 }, retarget: { hours: 24, max: 2 } };
     // Hora según el país del sistema de quien crea el toque (un toque ya creado conserva su hora).
     const tzLabel = meta.brand ? `hora de ${escHtml(meta.brand.country_label)}` : 'hora Colombia';
+    // "Responder a": el correo sale desde noreply@, pero si el book responde, le llega al líder.
+    const reply = meta.reply || { my_email: null, can_route: false };
+    const ownToque = !t || t.created_by === me.id;
+    const creatorLabel = ownToque ? `Mi correo${reply.my_email ? ` (${escHtml(reply.my_email)})` : ''}` : 'El correo de quien creó el toque';
+    const noEmailWarn = ownToque && !reply.my_email
+      ? '<p class="hint" style="margin-top:8px;color:var(--warning-strong);">Tu usuario no tiene correo: agrégalo en Mi Perfil o las respuestas no le llegarán a nadie.</p>' : '';
+    const replyField = reply.can_route
+      ? `<div class="field"><label for="tq-reply">Si el book responde, la respuesta llega a</label>
+          <select id="tq-reply">
+            <option value="creator">${creatorLabel}</option>
+            <option value="module_leader">El líder de módulo de cada book</option>
+          </select>
+          <p class="hint" id="tq-reply-hint" style="margin-top:8px;"></p>${noEmailWarn}</div>`
+      : `<div class="field"><label>Si el book responde, la respuesta llega a</label>
+          <p class="hint" style="margin-top:0;">${creatorLabel}. El correo sale con el nombre de tu sistema; al darle «Responder», le escribe a ese correo.</p>${noEmailWarn}</div>`;
 
     openModal(t ? 'Editar toque' : 'Nuevo toque', `
       <div class="field"><label>¿A quién va dirigido?</label><select id="tq-audience">${segOpts}</select>
@@ -3221,6 +3236,7 @@
       </div>
 
       <p class="hint" id="tq-cap-hint"></p>
+      ${replyField}
       <div class="field"><label>Nombre del toque (solo para ti)</label><input type="text" id="tq-name" maxlength="120" placeholder="Ej. Recordatorio B.O.M" /></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
         <button class="primary" id="tq-save" style="flex:1;">${t ? 'Guardar cambios' : 'Guardar toque'}</button>
@@ -3327,6 +3343,7 @@
       $('tq-mode').disabled = true;
       $('tq-window').value = String(t.window_days || 14);
       $('tq-name').value = t.name;
+      if ($('tq-reply')) $('tq-reply').value = t.reply_mode || 'creator';
       $('tq-content').value = t.content_mode;
       $('tq-ev-hora').value = t.ev_hora || '';
       $('tq-ev-dur').value = t.ev_duracion || '';
@@ -3354,6 +3371,14 @@
       refresh();
     }
 
+    const replyHint = () => {
+      if (!$('tq-reply-hint')) return;
+      $('tq-reply-hint').textContent = $('tq-reply').value === 'module_leader'
+        ? 'Cada book podrá responderle al líder del módulo de quien lo invitó. Si ese módulo no tiene líder con correo, le llega al líder del sistema.'
+        : 'El correo sale con el nombre de tu sistema; al darle «Responder», el book te escribe a ti.';
+    };
+    if ($('tq-reply')) { $('tq-reply').addEventListener('change', replyHint); replyHint(); }
+
     const payload = () => {
       const key = $('tq-audience').value;
       const seg = segOf(key);
@@ -3363,6 +3388,7 @@
         content_mode: content,
         ev_hora: $('tq-ev-hora').value, ev_lugar: $('tq-ev-lugar').value.trim(), ev_duracion: $('tq-ev-dur').value.trim(),
       };
+      if ($('tq-reply')) p.reply_mode = $('tq-reply').value;
       if (seg.retarget) p.window_days = parseInt($('tq-window').value, 10);
       if (seg.segment === 'nopago' || seg.segment === 'abonado') p.ev_pago = $('tq-ev-pago').value.trim();
       if (content === 'custom') { p.subject = $('tq-subject').value.trim(); p.body = $('tq-body').value.trim(); }
